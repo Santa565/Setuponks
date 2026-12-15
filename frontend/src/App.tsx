@@ -22,6 +22,7 @@ import {
   updateWindowMode,
 } from './api';
 import { ComfortAndFeedback } from './components/ComfortAndFeedback';
+import { ModeSelectorBar } from './components/ModeSelectorBar';
 import { GarageChecklist } from './components/GarageChecklist';
 import { OverlayView } from './components/OverlayView';
 import { SimulatorDrawer } from './components/SimulatorDrawer';
@@ -178,6 +179,7 @@ export const App: React.FC = () => {
           <div className="brand-logo">
             <Activity size={18} color="#9ba1ad" />
             <span>SETUPONKS</span>
+            <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>v1.2.1</span>
           </div>
 
           <div className={`status-pill ${isLive ? 'live' : 'sim'}`}>
@@ -257,6 +259,8 @@ export const App: React.FC = () => {
           )}
         </div>
       </header>
+
+      <ModeSelectorBar comfort={state.comfort} onUpdateComfort={handleUpdateComfort} />
 
       {!isLive && showSimLab && (
         <SimulatorDrawer

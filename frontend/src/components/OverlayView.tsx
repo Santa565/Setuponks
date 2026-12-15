@@ -80,6 +80,33 @@ export const OverlayView: React.FC<Props> = ({
         </div>
       </div>
 
+      <div className="overlay-no-drag" style={{ padding: '8px 12px', borderBottom: '1px solid #262b33', background: '#13161b' }}>
+        <div style={{ fontSize: '0.66rem', color: '#9ba1ad', fontWeight: 700, letterSpacing: '0.05em', marginBottom: 5 }}>TIPO DE SETUP</div>
+        <div className="choice-grid-3">
+          <button
+            className={`choice-btn ${comfort.balance_style === 'safe' ? 'selected' : ''}`}
+            style={{ padding: '7px 4px', fontSize: '0.74rem', fontWeight: 700 }}
+            onClick={() => onQuickBalance('safe')}
+          >
+            SEGURO
+          </button>
+          <button
+            className={`choice-btn ${comfort.balance_style === 'balanced' ? 'selected' : ''}`}
+            style={{ padding: '7px 4px', fontSize: '0.74rem', fontWeight: 700 }}
+            onClick={() => onQuickBalance('balanced')}
+          >
+            NEUTRO
+          </button>
+          <button
+            className={`choice-btn ${comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? 'selected' : ''}`}
+            style={{ padding: '7px 4px', fontSize: '0.74rem', fontWeight: 700 }}
+            onClick={() => onQuickBalance('esports')}
+          >
+            ESPORTS
+          </button>
+        </div>
+      </div>
+
       <div
         className="overlay-no-drag"
         style={{
@@ -192,32 +219,8 @@ export const OverlayView: React.FC<Props> = ({
       </div>
 
       <div className="overlay-footer overlay-no-drag">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.68rem', color: '#9ba1ad' }}>
-          <span>Filosofía de setup:</span>
-          <span>F8 o Alt+Tab -&gt; Ventana Completa</span>
-        </div>
-        <div className="choice-grid-3">
-          <button
-            className={`choice-btn ${comfort.balance_style === 'safe' ? 'selected' : ''}`}
-            style={{ padding: '5px 4px', fontSize: '0.71rem' }}
-            onClick={() => onQuickBalance('safe')}
-          >
-            SEGURO
-          </button>
-          <button
-            className={`choice-btn ${comfort.balance_style === 'balanced' ? 'selected' : ''}`}
-            style={{ padding: '5px 4px', fontSize: '0.71rem' }}
-            onClick={() => onQuickBalance('balanced')}
-          >
-            NEUTRO
-          </button>
-          <button
-            className={`choice-btn ${comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? 'selected' : ''}`}
-            style={{ padding: '5px 4px', fontSize: '0.71rem' }}
-            onClick={() => onQuickBalance('esports')}
-          >
-            ESPORTS
-          </button>
+        <div style={{ fontSize: '0.68rem', color: '#9ba1ad', textAlign: 'center' }}>
+          F8 o Alt+Tab -&gt; Ventana Completa
         </div>
       </div>
     </div>

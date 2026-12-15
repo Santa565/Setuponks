@@ -141,9 +141,11 @@ def list_local_sto_files(car_path: str) -> List[str]:
 
 def build_mock_garage_setup(car_id: str, use_imperial: bool = False) -> Dict[str, Any]:
     car = resolve_car_profile(car_id)
-    base_kpa = car.optimal_cold_26c_kpa
+    # Alinear presión mock inicial al escalón real de 0.5 psi (3.44738 kPa) de iRacing
+    psi_half = round((car.optimal_cold_26c_kpa / 6.89476) * 2.0) / 2.0
+    base_kpa = psi_half * 6.89476
     if use_imperial:
-        p_str = f"{round(base_kpa / 6.89476, 1):.1f} psi"
+        p_str = f"{psi_half:.1f} psi"
         hot_hi = f"{round(((car.target_hot_kpa_min + car.target_hot_kpa_max) / 2 + 4) / 6.89476, 1):.1f} psi"
         fuel_str = f"{round(min(45.0, car.tank_capacity_liters * 0.45) / 3.78541, 1):.1f} gal"
         rh_f = "2.05 in"

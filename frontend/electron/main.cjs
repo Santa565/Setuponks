@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, globalShortcut, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -229,6 +229,13 @@ async function createWindow() {
 
   const health = await ensureBackendRunning();
 
+  // Evitar que se muestre una interfaz vieja en cache tras actualizar
+  try {
+    await session.defaultSession.clearCache();
+  } catch {
+    // ignore
+  }
+
   const devUrl = process.env.SETUPONKS_DEV_URL || 'http://localhost:5173';
   const prodWebIndex = app.isPackaged
     ? path.join(process.resourcesPath, 'web', 'index.html')
@@ -236,7 +243,7 @@ async function createWindow() {
 
   if (app.isPackaged || process.env.SETUPONKS_PROD) {
     if (health && health.uiMounted) {
-      mainWindow.loadURL('http://127.0.0.1:8765');
+      mainWindow.loadURL(`http://127.0.0.1:8765/?v=${app.getVersion()}`);
     } else if (fs.existsSync(prodWebIndex)) {
       mainWindow.loadFile(prodWebIndex);
     } else {

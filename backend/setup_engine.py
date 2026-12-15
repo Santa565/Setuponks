@@ -149,6 +149,19 @@ def format_location_es(path: Optional[List[str]], fallback: str) -> str:
     return " › ".join(path[:-1])
 
 
+IRACING_PRESSURE_STEP_KPA = 6.89476 * 0.5  # 0.5 psi = 3.44738 kPa (salto físico real de 3-4 kPa en el garaje de iRacing)
+
+
+def snap_kpa_to_iracing_step(target_kpa: float, min_cold_kpa: float) -> float:
+    """
+    Ajusta cualquier presión objetivo al escalón real de 0.5 psi (3.44738 kPa) que permite iRacing
+    (ej: 152, 155, 159, 162, 165, 169, 172, 176, 179, 183, 186 kPa), respetando el mínimo legal del carro.
+    """
+    min_steps = math.ceil((min_cold_kpa - 0.4) / IRACING_PRESSURE_STEP_KPA)
+    steps = max(min_steps, int(round(target_kpa / IRACING_PRESSURE_STEP_KPA)))
+    return round(steps * IRACING_PRESSURE_STEP_KPA, 2)
+
+
 def detect_pressure_unit(raw_val: Any) -> str:
     txt = str(raw_val or "").lower()
     num = parse_float_from_unit(txt, 155.0)
@@ -161,10 +174,27 @@ def detect_pressure_unit(raw_val: Any) -> str:
 
 def format_pressure_in_unit(target_kpa: float, unit: str) -> str:
     if unit == "psi":
-        return f"{target_kpa / 6.89476:.1f} psi"
+        psi_half = round((target_kpa / 6.89476) * 2.0) / 2.0
+        return f"{psi_half:.1f} psi"
     if unit == "bar":
         return f"{target_kpa / 100.0:.2f} bar"
     return f"{int(round(target_kpa))} kPa"
+
+
+def build_pressure_clicks_action(curr_kpa: float, target_kpa: float, unit: str) -> str:
+    clicks = int(round((target_kpa - curr_kpa) / IRACING_PRESSURE_STEP_KPA))
+    if clicks == 0:
+        return "Listo"
+    plural = "clic" if abs(clicks) == 1 else "clics"
+    direction = "Subir" if clicks > 0 else "Bajar"
+    if unit == "psi":
+        delta_psi = clicks * 0.5
+        return f"{direction} {clicks:+d} {plural} ({delta_psi:+.1f} psi)"
+    if unit == "bar":
+        delta_bar = (int(round(target_kpa)) - int(round(curr_kpa))) / 100.0
+        return f"{direction} {clicks:+d} {plural} ({delta_bar:+.2f} bar)"
+    delta_kpa = int(round(target_kpa)) - int(round(curr_kpa))
+    return f"{direction} {clicks:+d} {plural} ({delta_kpa:+d} kPa)"
 
 
 def build_numeric_action_label(curr_num: float, target_num: float, unit_suffix: str, decimals: int = 1) -> str:
@@ -344,29 +374,20 @@ class SetupEngineerEngine:
                         # Filosofía Esports: buscar límite mínimo legal delante para máxima mordida y +0.8 kPa atrás para rotación
                         p_kpa += -1.8 if is_front else -1.0
 
-                p_kpa = max(car.min_cold_kpa, round(p_kpa, 1))
+                # Ajustar exactamente al escalón real de 0.5 psi (3-4 kPa) del garaje de iRacing
+                p_kpa = snap_kpa_to_iracing_step(p_kpa, car.min_cold_kpa)
 
                 c_tel = tires_tel.get(corner_key) or {}
-                curr_raw = cdict.get("StartingPressure") or cdict.get("ColdPressure") or c_tel.get("raw_starting") or f"{int(car.optimal_cold_26c_kpa)} kPa"
+                curr_raw = cdict.get("StartingPressure") or cdict.get("ColdPressure") or c_tel.get("raw_starting") or f"{int(round(snap_kpa_to_iracing_step(car.optimal_cold_26c_kpa, car.min_cold_kpa)))} kPa"
                 unit = detect_pressure_unit(curr_raw)
                 curr_kpa = pressure_to_kpa(curr_raw)
                 if curr_kpa <= 0 and float(c_tel.get("cold_kpa") or 0) > 0:
                     curr_kpa = float(c_tel["cold_kpa"])
 
-                # Tolerancia de ±1.9 kPa (~0.27 psi) para garantizar que 1 clic exacto del garaje siempre entre en verde
-                matched = abs(curr_kpa - p_kpa) <= 1.9
-
+                # Comparar por escalones reales de 0.5 psi (tolerancia ±2.1 kPa < 3.45 kPa de 1 clic)
+                matched = abs(curr_kpa - p_kpa) <= 2.1
                 target_formatted = format_pressure_in_unit(p_kpa, unit)
-                if unit == "psi":
-                    curr_disp_num = round(curr_kpa / 6.89476, 1)
-                    targ_disp_num = round(p_kpa / 6.89476, 1)
-                    action = "Listo" if matched else build_numeric_action_label(curr_disp_num, targ_disp_num, " psi", 1)
-                elif unit == "bar":
-                    curr_disp_num = round(curr_kpa / 100.0, 2)
-                    targ_disp_num = round(p_kpa / 100.0, 2)
-                    action = "Listo" if matched else build_numeric_action_label(curr_disp_num, targ_disp_num, " bar", 2)
-                else:
-                    action = "Listo" if matched else build_numeric_action_label(curr_kpa, p_kpa, " kPa", 0)
+                action = "Listo" if matched else build_pressure_clicks_action(curr_kpa, p_kpa, unit)
 
                 setup_key_name = "ColdPressure" if "ColdPressure" in cdict and "StartingPressure" not in cdict else "StartingPressure"
                 full_setup_path = (cpath + [setup_key_name]) if cpath else ["TiresAero", f"{corner_key}Tire", "StartingPressure"]

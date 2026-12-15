@@ -32,82 +32,13 @@ export const ComfortAndFeedback: React.FC<Props> = ({
         <div className="card-header">
           <div className="card-title">
             <Sliders size={14} color="#9ba1ad" />
-            Filosofía del Setup
+            Ajustes Finos y Sesión
           </div>
           <span className="tag highlight">
-            {isEsports ? 'ESPORTS / AGRESIVO' : isSafe ? 'SEGURO / CONSISTENTE' : 'BALANCEADO'}
+            {isEsports ? 'ESPORTS' : isSafe ? 'SEGURO' : 'BALANCEADO'}
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
-          <button
-            onClick={() =>
-              onUpdateComfort({
-                balance_style: 'safe',
-                brake_stability: 'high_stability',
-                kerb_absorption: 'normal',
-              })
-            }
-            style={{
-              background: isSafe ? '#17231c' : '#101215',
-              border: isSafe ? '1px solid #4e8a64' : '1px solid #262b33',
-              borderRadius: 6,
-              padding: '11px 12px',
-              textAlign: 'left',
-              cursor: 'pointer',
-              color: '#e6e8ec',
-            }}
-          >
-            <div style={{ fontWeight: 700, fontSize: '0.86rem', color: isSafe ? '#9ec4ac' : '#e6e8ec', marginBottom: 4 }}>
-              SETUP SEGURO
-            </div>
-            <div style={{ fontSize: '0.73rem', color: '#9ba1ad', lineHeight: 1.35 }}>
-              Eje trasero plantado, frenada estable sin bloqueos y margen extra de combustible.
-            </div>
-          </button>
-
-          <button
-            onClick={() =>
-              onUpdateComfort({
-                balance_style: 'esports',
-                brake_stability: 'trail_rotation',
-                kerb_absorption: 'stiff',
-              })
-            }
-            style={{
-              background: isEsports ? '#251717' : '#101215',
-              border: isEsports ? '1px solid #b0463f' : '1px solid #262b33',
-              borderRadius: 6,
-              padding: '11px 12px',
-              textAlign: 'left',
-              cursor: 'pointer',
-              color: '#e6e8ec',
-            }}
-          >
-            <div style={{ fontWeight: 700, fontSize: '0.86rem', color: isEsports ? '#d99c98' : '#e6e8ec', marginBottom: 4 }}>
-              SETUP ESPORTS
-            </div>
-            <div style={{ fontSize: '0.73rem', color: '#9ba1ad', lineHeight: 1.35 }}>
-              Agresivo: rotación rápida, rake alto, menos alerón y TC, diferencial libre y mínimo peso.
-            </div>
-          </button>
-        </div>
-
-        <div style={{ marginBottom: 14 }}>
-          <button
-            className={`choice-btn ${comfort.balance_style === 'balanced' ? 'selected' : ''}`}
-            style={{ width: '100%', padding: '6px 8px', fontSize: '0.74rem' }}
-            onClick={() =>
-              onUpdateComfort({
-                balance_style: 'balanced',
-                brake_stability: 'normal',
-                kerb_absorption: 'normal',
-              })
-            }
-          >
-            Punto intermedio: Balanceado / Neutro
-          </button>
-        </div>
 
         <div className="control-group">
           <div className="control-label">
