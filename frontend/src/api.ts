@@ -1,8 +1,10 @@
-import { AppState, CatalogData } from './types';
+import { AppState, CatalogData, IbtReport } from './types';
 
 const isLocalhost =
   typeof window !== 'undefined' &&
-  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:');
+  (window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.protocol === 'file:');
 
 export const API_BASE = isLocalhost ? 'http://127.0.0.1:8765' : '';
 export const WS_URL = isLocalhost
@@ -35,6 +37,10 @@ export function updateComfort(patch: Record<string, unknown>): Promise<AppState>
   return postJson<AppState>('/api/comfort', patch);
 }
 
+export function reanchorGarageBaseline(): Promise<AppState> {
+  return postJson<AppState>('/api/garage/reanchor', {});
+}
+
 export function updateMockScenario(patch: Record<string, unknown>): Promise<AppState> {
   return postJson<AppState>('/api/mock', patch);
 }
@@ -52,4 +58,45 @@ export function updateWindowMode(patch: {
 
 export function saveCarTrackNote(car_id: string, track_id: string, note: string): Promise<{ ok: boolean; note: string }> {
   return postJson<{ ok: boolean; note: string }>('/api/notes', { car_id, track_id, note });
+}
+
+export function toggleStoAutoInject(enabled: boolean): Promise<AppState> {
+  return postJson<AppState>('/api/sto/toggle-auto', { enabled });
+}
+
+export function saveCurrentIracingSto(custom_label: string = ''): Promise<{
+  result: { ok: boolean; message: string; filename?: string };
+  state: AppState;
+}> {
+  return postJson('/api/sto/save-current', { custom_label });
+}
+
+export async function uploadExternalStoFile(file: File): Promise<{
+  result: { ok: boolean; message: string; filename?: string };
+  state: AppState;
+}> {
+  const buf = await file.arrayBuffer();
+  const res = await fetch(`${API_BASE}/api/sto/upload?filename=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: buf,
+  });
+  return res.json();
+}
+
+export function analyzeLocalIbt(full_path: string): Promise<{ report: IbtReport; state: AppState }> {
+  return postJson('/api/ibt/analyze-local', { full_path, apply_to_setup: true });
+}
+
+export async function uploadAndAnalyzeIbtFile(file: File): Promise<{ report: IbtReport; state: AppState }> {
+  const buf = await file.arrayBuffer();
+  const res = await fetch(
+    `${API_BASE}/api/ibt/upload?filename=${encodeURIComponent(file.name)}&apply_to_setup=true`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: buf,
+    },
+  );
+  return res.json();
 }

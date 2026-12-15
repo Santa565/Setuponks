@@ -9,6 +9,7 @@ backend/**/__pycache__/
 __pycache__/
 *.pyc
 backend/user_data.json
+backend/vault_data/
 
 # Node / Frontend / Electron builds
 frontend/node_modules/

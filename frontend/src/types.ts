@@ -1,9 +1,11 @@
 export interface ChecklistItem {
   id: string;
   category: string;
+  garage_location_es: string;
   parameter_es: string;
   current_value: string;
   recommended_value: string;
+  action_es: string;
   mock_apply_value: string;
   setup_path: string[];
   status: 'matched' | 'adjust';
@@ -42,6 +44,50 @@ export interface TireCornerTelemetry {
   raw_starting: string;
 }
 
+export interface StoVaultEntry {
+  car_path: string;
+  track_id: string;
+  track_name: string;
+  track_temp_c: number;
+  is_wet: boolean;
+  balance_style: string;
+  filename: string;
+  saved_at: string;
+}
+
+export interface StoStatus {
+  auto_inject_enabled: boolean;
+  iracing_car_folder: string;
+  iracing_folder_exists: boolean;
+  has_iracing_current_file: boolean;
+  setuponks_subfolder: string;
+  injected_files: string[];
+  vault_count_for_car: number;
+  vault_entries_for_car: StoVaultEntry[];
+  last_inject: {
+    ok: boolean;
+    filename: string;
+    game_relative_path: string;
+    full_path: string;
+    reason: string;
+  } | null;
+}
+
+export interface IbtReport {
+  ok: boolean;
+  message?: string;
+  filename?: string;
+  car_name?: string;
+  track_display?: string;
+  loaded_setup_name?: string;
+  track_temp_c?: number;
+  laps_recorded?: number;
+  duration_seconds?: number;
+  measured_fuel_per_lap_liters?: number;
+  detected_symptoms?: string[];
+  findings_es?: string[];
+}
+
 export interface AppState {
   session: {
     source: 'iracing_live' | 'simulator';
@@ -49,6 +95,7 @@ export interface AppState {
     force_mock: boolean;
     in_garage: boolean;
     is_fixed_setup: boolean;
+    use_imperial_units?: boolean;
     loaded_setup_name: string;
     setup_update_count: number;
     car: {
@@ -93,7 +140,7 @@ export interface AppState {
     };
   };
   comfort: {
-    balance_style: 'safe' | 'balanced' | 'agile';
+    balance_style: 'safe' | 'balanced' | 'esports' | 'agile';
     kerb_absorption: 'soft' | 'normal' | 'stiff';
     brake_stability: 'high_stability' | 'normal' | 'trail_rotation';
     session_goal: 'qualy' | 'sprint' | 'endurance';
@@ -119,6 +166,11 @@ export interface AppState {
     simulated_iracing_focus: boolean;
     iracing_focused: boolean;
     target_view: 'dashboard' | 'overlay';
+  };
+  sto_status: StoStatus;
+  telemetry_ibt: {
+    local_files: Array<{ filename: string; full_path: string; size_mb: number }>;
+    last_report: IbtReport | null;
   };
   note: string;
 }

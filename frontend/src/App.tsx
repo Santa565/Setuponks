@@ -15,6 +15,7 @@ import {
   applyInMockGarage,
   fetchCatalog,
   fetchInitialState,
+  reanchorGarageBaseline,
   saveCarTrackNote,
   updateComfort,
   updateMockScenario,
@@ -24,13 +25,14 @@ import { ComfortAndFeedback } from './components/ComfortAndFeedback';
 import { GarageChecklist } from './components/GarageChecklist';
 import { OverlayView } from './components/OverlayView';
 import { SimulatorDrawer } from './components/SimulatorDrawer';
+import { StoAndIbtPanel } from './components/StoAndIbtPanel';
 import { TelemetryAndNotes } from './components/TelemetryAndNotes';
 import { AppState, CatalogData } from './types';
 
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null);
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
-  const [showSimLab, setShowSimLab] = useState<boolean>(true);
+  const [showSimLab, setShowSimLab] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
 
   useEffect(() => {
@@ -64,7 +66,6 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Sincronizar modo Overlay vs Dashboard con Electron (ventana nativa Always-on-Top) y estilos body
   const isOverlayView = state?.window.target_view === 'overlay';
 
   useEffect(() => {
@@ -83,27 +84,28 @@ export const App: React.FC = () => {
       <div style={{ display: 'grid', placeItems: 'center', height: '100vh', color: '#94a3b8' }}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#fff', marginBottom: 6 }}>
-            Iniciando Ingeniero de Pista Setuponks...
+            Iniciando Ingeniero de Pista Setuponks v1.1.0...
           </div>
-          <div style={{ fontSize: '0.85rem' }}>Conectando con telemetría y motor físico local (puerto 8765)</div>
+          <div style={{ fontSize: '0.85rem' }}>Conectando con motor físico y lector iRacing SDK</div>
         </div>
       </div>
     );
   }
 
   const handleUpdateComfort = async (patch: Record<string, unknown>) => {
-    const next = await updateComfort(patch);
-    setState(next);
+    setState(await updateComfort(patch));
   };
 
   const handleUpdateMock = async (patch: Record<string, unknown>) => {
-    const next = await updateMockScenario(patch);
-    setState(next);
+    setState(await updateMockScenario(patch));
   };
 
   const handleMockApply = async (itemId: string) => {
-    const next = await applyInMockGarage(itemId);
-    setState(next);
+    setState(await applyInMockGarage(itemId));
+  };
+
+  const handleReanchor = async () => {
+    setState(await reanchorGarageBaseline());
   };
 
   const handleWindowPreference = async (pref: 'auto' | 'dashboard' | 'overlay') => {
@@ -113,23 +115,22 @@ export const App: React.FC = () => {
     if (pref === 'dashboard') {
       patch.simulated_iracing_focus = false;
     }
-    const next = await updateWindowMode(patch);
-    setState(next);
+    setState(await updateWindowMode(patch));
   };
 
   const handleToggleSimulatedGameFocus = async (focused: boolean) => {
-    const next = await updateWindowMode({
-      preference: 'auto',
-      simulated_iracing_focus: focused,
-    });
-    setState(next);
+    setState(
+      await updateWindowMode({
+        preference: 'auto',
+        simulated_iracing_focus: focused,
+      }),
+    );
   };
 
   const handleSaveNote = async (note: string) => {
     await saveCarTrackNote(state.session.car.car_id, state.session.track.track_id, note);
   };
 
-  // Si estamos dentro de iRacing (o probando el modo Overlay), renderizar el HUD compacto Always-on-Top
   if (isOverlayView) {
     return (
       <OverlayView
@@ -142,7 +143,15 @@ export const App: React.FC = () => {
           }
         }}
         onMockApply={handleMockApply}
-        onQuickBalance={(style) => handleUpdateComfort({ balance_style: style })}
+        onQuickBalance={(style) =>
+          handleUpdateComfort(
+            style === 'esports'
+              ? { balance_style: 'esports', brake_stability: 'trail_rotation', kerb_absorption: 'stiff' }
+              : style === 'safe'
+              ? { balance_style: 'safe', brake_stability: 'high_stability', kerb_absorption: 'normal' }
+              : { balance_style: 'balanced', brake_stability: 'normal', kerb_absorption: 'normal' },
+          )
+        }
       />
     );
   }
@@ -164,7 +173,6 @@ export const App: React.FC = () => {
 
   return (
     <div className="dashboard-shell">
-      {/* Cabecera Superior */}
       <header className="topbar">
         <div className="brand-group">
           <div className="brand-logo">
@@ -178,7 +186,7 @@ export const App: React.FC = () => {
             <span className="pulse-dot" />
             {isLive
               ? 'iRACING SDK EN VIVO'
-              : `MODO SIMULADOR${wsConnected ? '' : ' (Reconectando...)'}`}
+              : `ESPERANDO PISTA 3D / SIMULADOR${wsConnected ? '' : ' (Reconectando...)'}`}
           </div>
         </div>
 
@@ -189,17 +197,17 @@ export const App: React.FC = () => {
               onClick={() => setShowSimLab(!showSimLab)}
             >
               <FlaskConical size={14} />
-              {showSimLab ? 'Ocultar Escenarios' : 'Simular Pista/Clima'}
+              {showSimLab ? 'Ocultar Simulador' : 'Probar Otro Carro / Clima'}
             </button>
           )}
 
           <button
             className="btn"
-            title="Prueba cómo la ventana se convierte automáticamente en Always-on-Top al volver a iRacing"
+            title="Ver cómo se verá el recuadro compacto encima de iRacing (también puedes pulsar F8)"
             onClick={() => handleToggleSimulatedGameFocus(true)}
           >
             <Layers size={14} color="#38bdf8" />
-            Simular Entrar a iRacing (Overlay)
+            Vista Overlay (F8)
           </button>
 
           <div className="segmented" title="Modo de ventana con Alt+Tab">
@@ -252,7 +260,6 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Laboratorio Interactivo cuando iRacing no está abierto */}
       {!isLive && showSimLab && (
         <SimulatorDrawer
           state={state}
@@ -261,7 +268,6 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Resumen de Sesión: Carro + Condiciones de Pista + Puntaje de Comodidad */}
       <section className="hero-grid">
         <div className="card">
           <div className="card-title" style={{ marginBottom: 6 }}>
@@ -276,7 +282,6 @@ export const App: React.FC = () => {
             <span className="tag mono">{session.track.length_km.toFixed(2)} km</span>
             <span className="tag mono">Alt: {session.track.altitude_m} m</span>
             <span className="tag">Carga: {session.track.downforce_level}</span>
-            <span className="tag">Pianos: {session.track.kerb_severity}</span>
           </div>
         </div>
 
@@ -300,8 +305,8 @@ export const App: React.FC = () => {
               <div className="metric-label">
                 <CloudRain size={12} /> Superficie
               </div>
-              <div className="metric-value" style={{ fontSize: '0.95rem', color: session.conditions.track_wetness >= 3 ? '#38bdf8' : '#f1f5f9' }}>
-                {session.conditions.track_wetness >= 3 ? 'Mojado' : 'Seco'}
+              <div className="metric-value" style={{ fontSize: '0.95rem', color: session.conditions.track_wetness >= 4 ? '#38bdf8' : '#f1f5f9' }}>
+                {session.conditions.track_wetness >= 4 ? 'Mojado' : 'Seco'}
               </div>
               <div className="metric-sub">{session.conditions.track_wetness_label}</div>
             </div>
@@ -319,7 +324,7 @@ export const App: React.FC = () => {
             <div className="metric-box">
               <div className="metric-label">Humedad</div>
               <div className="metric-value">{session.conditions.humidity_pct}%</div>
-              <div className="metric-sub">Update #{session.setup_update_count}</div>
+              <div className="metric-sub">Apply #{session.setup_update_count}</div>
             </div>
           </div>
         </div>
@@ -327,12 +332,12 @@ export const App: React.FC = () => {
         <div className="card score-card">
           <div>
             <div className="card-title" style={{ marginBottom: 6 }}>
-              Comodidad del Garaje Actual
+              Estado de tu Garaje
             </div>
             <div style={{ fontSize: '0.81rem', color: '#94a3b8', lineHeight: 1.35 }}>
               {plan.matched_count === plan.total_count
-                ? '¡Todo tu garaje está calibrado para esta pista y clima!'
-                : `${plan.matched_count} de ${plan.total_count} parámetros coinciden con tu perfil.`}
+                ? '¡Listo para correr con comodidad!'
+                : `Te faltan mover ${plan.total_count - plan.matched_count} pasos y pulsar Apply.`}
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
@@ -344,7 +349,6 @@ export const App: React.FC = () => {
         </div>
       </section>
 
-      {/* Alertas Físicas y Climáticas */}
       {plan.alerts.length > 0 && (
         <section className="alerts-stack">
           {plan.alerts.map((al, idx) => (
@@ -359,17 +363,21 @@ export const App: React.FC = () => {
         </section>
       )}
 
-      {/* Área de Trabajo Principal: Izquierda Checklist Garaje / Derecha Confort + Sensaciones + Telemetría */}
       <main className="main-workspace">
-        <GarageChecklist
-          recommendedBaseSto={plan.recommended_base_sto}
-          loadedSetupName={session.loaded_setup_name}
-          isSimulator={!isLive}
-          isFixedSetup={session.is_fixed_setup}
-          localStoFiles={session.car.local_sto_files}
-          checklist={plan.checklist}
-          onMockApply={handleMockApply}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <StoAndIbtPanel state={state} onStateChange={setState} />
+
+          <GarageChecklist
+            recommendedBaseSto={plan.recommended_base_sto}
+            loadedSetupName={session.loaded_setup_name}
+            isSimulator={!isLive}
+            isFixedSetup={session.is_fixed_setup}
+            localStoFiles={session.car.local_sto_files}
+            checklist={plan.checklist}
+            onMockApply={handleMockApply}
+            onReanchorBaseline={handleReanchor}
+          />
+        </div>
 
         <div className="right-column">
           <ComfortAndFeedback

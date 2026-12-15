@@ -39,9 +39,13 @@ function checkBackendHealth() {
       res.on('end', () => {
         try {
           const parsed = JSON.parse(raw);
-          resolve({ ok: true, uiMounted: Boolean(parsed.ui_mounted) });
+          resolve({
+            ok: true,
+            uiMounted: Boolean(parsed.ui_mounted),
+            version: String(parsed.version || ''),
+          });
         } catch {
-          resolve({ ok: true, uiMounted: false });
+          resolve({ ok: true, uiMounted: false, version: '' });
         }
       });
     });
@@ -68,8 +72,9 @@ async function waitForBackendReady(maxWaitMs = 15000) {
 async function ensureBackendRunning() {
   const initial = await checkBackendHealth();
   if (initial.ok) {
-    // Si quedó un proceso viejo de v1.0.0 sin UI montada cuando estamos en .exe empaquetado, reiniciarlo
-    if (app.isPackaged && !initial.uiMounted && process.platform === 'win32') {
+    // Si quedó un proceso viejo de una versión anterior cuando estamos en .exe empaquetado, reiniciarlo con la versión nueva
+    const expectedVersion = app.getVersion();
+    if (app.isPackaged && (!initial.uiMounted || initial.version !== expectedVersion) && process.platform === 'win32') {
       try {
         execSync('taskkill /IM setuponks-backend.exe /T /F', { stdio: 'ignore', windowsHide: true });
         await new Promise((r) => setTimeout(r, 400));

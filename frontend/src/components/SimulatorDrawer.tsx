@@ -9,12 +9,12 @@ interface Props {
 }
 
 const WETNESS_OPTIONS = [
-  { value: 0, label: '0 — Seco (Dry)' },
-  { value: 2, label: '2 — Chispeando ligero' },
-  { value: 3, label: '3 — Pista Húmeda (Damp)' },
-  { value: 4, label: '4 — Mojado (Wet)' },
-  { value: 5, label: '5 — Muy Mojado (Heavy Wet)' },
-  { value: 6, label: '6 — Diluvio / Charcos' },
+  { value: 1, label: '1 — Seco (Dry)' },
+  { value: 3, label: '3 — Chispeando ligero' },
+  { value: 4, label: '4 — Pista Húmeda (Damp / Wet)' },
+  { value: 5, label: '5 — Mojado (Wet)' },
+  { value: 6, label: '6 — Muy Mojado (Heavy Wet)' },
+  { value: 7, label: '7 — Diluvio / Charcos' },
 ];
 
 export const SimulatorDrawer: React.FC<Props> = ({ state, catalog, onUpdateMock }) => {
@@ -26,28 +26,34 @@ export const SimulatorDrawer: React.FC<Props> = ({ state, catalog, onUpdateMock 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <div className="card-title" style={{ color: '#fbbf24' }}>
           <FlaskConical size={16} />
-          Laboratorio de Escenarios (Simulador activo mientras iRacing no está en pista)
+          Simulador de Pruebas (Activo mientras no estés dentro de la pista 3D de iRacing)
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-sm"
+            onClick={() => onUpdateMock({ use_imperial_units: !session.use_imperial_units })}
+            title="Prueba cómo se adapta a iRacing en PSI/Galones vs kPa/Litros"
+          >
+            Unidades: {session.use_imperial_units ? 'Inglesas (PSI / gal)' : 'Métricas (kPa / L)'}
+          </button>
           <button
             className="btn btn-sm"
             onClick={() => onUpdateMock({ reset_garage: true })}
-            title="Restaurar garaje simulado al setup baseline original de 26°C"
           >
             <RefreshCw size={12} />
-            Reiniciar Garaje Base
+            Reiniciar Garaje
           </button>
           <button
             className="btn btn-sm"
-            onClick={() => onUpdateMock({ track_temp_c: 44.5, air_temp_c: 31, track_wetness: 0 })}
+            onClick={() => onUpdateMock({ track_temp_c: 44.5, air_temp_c: 31, track_wetness: 1 })}
           >
-            Preset: Calor Extremo (44.5 °C)
+            Calor Extremo (44.5 °C)
           </button>
           <button
             className="btn btn-sm"
-            onClick={() => onUpdateMock({ track_temp_c: 19.0, air_temp_c: 16, track_wetness: 4, wind_speed_kmh: 24 })}
+            onClick={() => onUpdateMock({ track_temp_c: 19.0, air_temp_c: 16, track_wetness: 5, wind_speed_kmh: 24 })}
           >
-            Preset: Tormenta / Lluvia
+            Tormenta / Lluvia
           </button>
         </div>
       </div>
@@ -103,7 +109,7 @@ export const SimulatorDrawer: React.FC<Props> = ({ state, catalog, onUpdateMock 
           <label className="control-label">Estado de Lluvia (Tempest)</label>
           <select
             className="select-field"
-            value={conditions.track_wetness}
+            value={conditions.track_wetness || 1}
             onChange={(e) => onUpdateMock({ track_wetness: parseInt(e.target.value, 10) })}
           >
             {WETNESS_OPTIONS.map((w) => (

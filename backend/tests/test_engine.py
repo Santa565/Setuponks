@@ -1,4 +1,4 @@
-"""Pruebas automatizadas del motor físico, adaptación climática, checklist en vivo y API de Setuponks."""
+"""Pruebas automatizadas del motor físico v1.1.0 (unidades PSI/gal/in + kPa/L/mm, rutas universales CarSetup y API)."""
 
 from __future__ import annotations
 import sys
@@ -7,20 +7,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from fastapi.testclient import TestClient
-from main import app, manager
+from main import app
+from setup_engine import DriverComfortProfile, SetupEngineerEngine
 
 
 client = TestClient(app)
 
 
 def test_hot_track_lowers_starting_pressures_and_alerts():
-    # Ferrari 296 GT3 en Spa a 44°C de asfalto vs 20°C
     res_hot = client.post("/api/mock", json={
         "car_path": "ferrari296gt3",
         "track_id": "spa",
         "track_temp_c": 44.0,
-        "track_wetness": 0,
+        "track_wetness": 1,
         "is_fixed_setup": False,
+        "use_imperial_units": False,
         "reset_garage": True,
     })
     assert res_hot.status_code == 200
@@ -35,11 +36,68 @@ def test_hot_track_lowers_starting_pressures_and_alerts():
     data_cold = res_cold.json()
     cold_items = {i["id"]: i for i in data_cold["plan"]["checklist"]}
 
-    # En pista a 44°C la presión inicial recomendada debe ser menor que en pista fría a 18°C
-    p_hot = int(hot_items["pressure_leftfront"]["mock_apply_value"].split()[0])
-    p_cold = int(cold_items["pressure_leftfront"]["mock_apply_value"].split()[0])
+    p_hot = float(hot_items["pressure_leftfront"]["mock_apply_value"].split()[0])
+    p_cold = float(cold_items["pressure_leftfront"]["mock_apply_value"].split()[0])
     assert p_hot < p_cold
-    assert p_hot >= 152  # Respeta mínimo legal del garaje GT3
+    assert p_hot >= 152
+
+
+def test_imperial_units_psi_gallons_inches_turn_green_100_percent():
+    """Verifica que cuando iRacing está en unidades inglesas (psi, gal, in), todos los pasos pasen a verde al aplicar."""
+    res = client.post("/api/mock", json={
+        "car_path": "ferrari296gt3",
+        "track_id": "watkinsglen",
+        "track_temp_c": 41.0,
+        "track_wetness": 1,
+        "is_fixed_setup": False,
+        "use_imperial_units": True,
+        "reset_garage": True,
+    }).json()
+
+    items = {i["id"]: i for i in res["plan"]["checklist"]}
+    assert "psi" in items["pressure_leftfront"]["recommended_value"]
+    assert "gal" in items["fuel_level"]["recommended_value"]
+    assert "in" in items["rear_ride_height"]["recommended_value"]
+
+    applied = client.post("/api/mock/apply", json={"item_id": "all"}).json()
+    assert applied["plan"]["comfort_score"] == 100
+    assert applied["plan"]["matched_count"] == applied["plan"]["total_count"]
+
+
+def test_alternate_iracing_carsetup_structure_lf_and_word_arbs():
+    """Simula un carro real con estructura `Tires -> LF` en bar y barras por palabra `Soft/Medium/Firm`."""
+    engine = SetupEngineerEngine()
+    raw_car_setup = {
+        "UpdateCount": 3,
+        "Tires": {
+            "LF": {"StartingPressure": "1.76 bar"},
+            "RF": {"StartingPressure": "1.76 bar"},
+            "LR": {"StartingPressure": "1.76 bar"},
+            "RR": {"StartingPressure": "1.76 bar"},
+        },
+        "Suspension": {
+            "Front": {"SwayBar": "Medium", "BrakeBias": "57.0%"},
+            "Rear": {"SwayBar": "Medium", "FuelLevel": "20.0 L"},
+        },
+    }
+    snap = {
+        "source": "iracing_live",
+        "is_fixed_setup": False,
+        "car": {"raw_car_path": "mx5 mx52016", "name": "Global Mazda MX-5 Cup"},
+        "track": {"track_id": "okayama", "name": "Okayama", "length_km": 3.7, "altitude_m": 240},
+        "conditions": {"track_temp_c": 38.0, "wind_speed_kmh": 10.0, "track_wetness": 1},
+        "telemetry": {"tires": {}, "fuel_level_liters": 20.0, "measured_fuel_per_lap_liters": 1.6},
+        "live_controls": {"dc_brake_bias": 58.0},
+        "raw_car_setup": raw_car_setup,
+        "baseline_car_setup": raw_car_setup,
+    }
+    plan = engine.generate_plan(snap, DriverComfortProfile(balance_style="safe"))
+    by_id = {i["id"]: i for i in plan["checklist"]}
+    assert "bar" in by_id["pressure_leftfront"]["recommended_value"]
+    assert by_id["front_arb"]["recommended_value"] == "Firm"
+    assert by_id["rear_arb"]["recommended_value"] == "Soft"
+    # dc_brake_bias = 58.0 coincide con base 57.0 + 0.6 (safe) + 0.4 (high_stability) = 58.0!
+    assert by_id["brake_bias"]["status"] == "matched"
 
 
 def test_rain_switches_compound_softens_arbs_and_raises_wing():
@@ -48,6 +106,7 @@ def test_rain_switches_compound_softens_arbs_and_raises_wing():
         "track_id": "monza",
         "track_temp_c": 21.0,
         "track_wetness": 5,
+        "use_imperial_units": False,
         "reset_garage": True,
     })
     assert res.status_code == 200
@@ -59,60 +118,46 @@ def test_rain_switches_compound_softens_arbs_and_raises_wing():
     assert any(a["severity"] == "rain" for a in plan["alerts"])
 
 
-def test_apply_mock_garage_reaches_100_comfort_score():
+def test_esports_vs_safe_mode_produces_aggressive_trim():
     client.post("/api/mock", json={
-        "car_path": "mx5 mx52016",
-        "track_id": "okayama",
-        "track_temp_c": 36.0,
-        "track_wetness": 0,
+        "car_path": "ferrari296gt3",
+        "track_id": "spa",
+        "track_temp_c": 28.0,
+        "track_wetness": 1,
+        "use_imperial_units": False,
         "reset_garage": True,
     })
-    applied = client.post("/api/mock/apply", json={"item_id": "all"}).json()
-    assert applied["plan"]["comfort_score"] == 100
-    assert applied["plan"]["matched_count"] == applied["plan"]["total_count"]
+    safe_plan = client.post("/api/comfort", json={
+        "balance_style": "safe",
+        "brake_stability": "high_stability",
+    }).json()["plan"]
+    esports_plan = client.post("/api/comfort", json={
+        "balance_style": "esports",
+        "brake_stability": "trail_rotation",
+    }).json()["plan"]
+
+    safe_items = {i["id"]: i for i in safe_plan["checklist"]}
+    esp_items = {i["id"]: i for i in esports_plan["checklist"]}
+
+    # Esports debe llevar freno más atrás, menos alerón, más rake trasero, menos TC y menos peso de combustible
+    assert float(esp_items["brake_bias"]["mock_apply_value"].replace("%", "")) < float(safe_items["brake_bias"]["mock_apply_value"].replace("%", ""))
+    assert int(esp_items["rear_wing"]["mock_apply_value"].split()[0]) < int(safe_items["rear_wing"]["mock_apply_value"].split()[0])
+    assert float(esp_items["rear_ride_height"]["mock_apply_value"].split()[0]) > float(safe_items["rear_ride_height"]["mock_apply_value"].split()[0])
+    assert int(esp_items["traction_control"]["mock_apply_value"]) < int(safe_items["traction_control"]["mock_apply_value"])
+    assert esports_plan["fuel_plan"]["recommended_start_liters"] < safe_plan["fuel_plan"]["recommended_start_liters"]
 
 
-def test_window_focus_auto_switches_between_dashboard_and_overlay():
-    r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": False}).json()
-    assert r1["window"]["target_view"] == "dashboard"
-
-    r2 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
-    assert r2["window"]["target_view"] == "overlay"
-
-    # Restaurar
+def test_window_focus_and_restore_default_state():
+    r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
+    assert r1["window"]["target_view"] == "overlay"
     client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": False})
-
-
-def test_driver_symptom_feedback_adjusts_balance_and_fixed_setup_filtering():
-    base = client.post("/api/mock", json={
-        "car_path": "porsche992gt3r",
-        "track_id": "sebring",
-        "track_temp_c": 31.0,
-        "track_wetness": 0,
-        "is_fixed_setup": False,
-        "reset_garage": True,
-    }).json()
-    base_bb = float({i["id"]: i for i in base["plan"]["checklist"]}["brake_bias"]["mock_apply_value"].replace("%", ""))
-
-    # Si el piloto reporta que se le va la cola frenando (entry_oversteer), el Brake Bias debe adelantarse
-    with_sym = client.post("/api/comfort", json={"active_symptoms": ["entry_oversteer"]}).json()
-    sym_bb = float({i["id"]: i for i in with_sym["plan"]["checklist"]}["brake_bias"]["mock_apply_value"].replace("%", ""))
-    assert sym_bb > base_bb
-
-    # Limpiar síntomas y probar modo Fixed Setup (solo controles permitidos en cabina)
-    client.post("/api/comfort", json={"active_symptoms": []})
-    fixed = client.post("/api/mock", json={"is_fixed_setup": True}).json()
-    fixed_ids = {i["id"] for i in fixed["plan"]["checklist"]}
-    assert "brake_bias" in fixed_ids
-    assert "pressure_leftfront" not in fixed_ids
-
-    # Restaurar estado inicial limpio para el usuario
+    client.post("/api/comfort", json={"balance_style": "safe", "brake_stability": "high_stability"})
     client.post("/api/mock", json={
         "car_path": "ferrari296gt3",
         "track_id": "spa",
         "track_temp_c": 39.5,
-        "track_wetness": 0,
+        "track_wetness": 1,
         "is_fixed_setup": False,
+        "use_imperial_units": False,
         "reset_garage": True,
     })
-

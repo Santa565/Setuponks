@@ -1,10 +1,10 @@
 """
-Servidor Backend de Setuponks (FastAPI + WebSocket a 4 Hz).
-Coordina:
-- Conector iRacing SDK / Simulador Interactivo
-- Motor de Ingeniería Física y Comodidad del Piloto
-- Detector de foco de ventana Windows (`Alt+Tab` <-> `iRacingSim64DX11.exe`)
-- Persistencia local del perfil de conducción y notas por carro/pista.
+Servidor Backend de Setuponks v1.1.0 (FastAPI + WebSocket a 4 Hz).
+Incluye:
+- Conector Universal iRacing SDK (unidades Imperiales y Métricas + telemetría 60 Hz Blackbox)
+- Auto-Inyección de archivos `.sto` a `Documents/iRacing/setups/<carro>/!_Setuponks/` + Bóveda
+- Analizador Automático de Telemetría `.ibt` (local o archivo enviado por un amigo)
+- Detector de foco Windows (`Alt+Tab` <-> `iRacingSim64DX11.exe`).
 """
 
 from __future__ import annotations
@@ -15,20 +15,21 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-# Evitar crash de Uvicorn en Windows cuando se compila con PyInstaller --noconsole (stdout/stderr son None)
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w", encoding="utf-8")
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from ibt_analyzer import analyze_ibt_path, analyze_uploaded_ibt_bytes, list_local_ibt_files
 from iracing_connector import IRacingConnector
 from knowledge_base import CAR_PROFILES, TRACK_PROFILES
 from setup_engine import DriverComfortProfile, SetupEngineerEngine, SYMPTOM_CATALOG_ES
+from sto_manager import StoVaultManager
 from window_watcher import WindowFocusWatcher
 
 
@@ -48,7 +49,6 @@ def _resolve_frontend_dist() -> Path:
         candidates.append(Path(env_dir))
     if getattr(sys, "frozen", False):
         exe_dir = Path(sys.executable).resolve().parent
-        # Estructura en Electron empaquetado: resources/backend/setuponks-backend.exe -> resources/web
         candidates.append(exe_dir.parent / "web")
         candidates.append(exe_dir / "web")
     candidates.append(Path(__file__).resolve().parent.parent / "frontend" / "dist")
@@ -83,17 +83,18 @@ class MockScenarioPayload(BaseModel):
     humidity_pct: Optional[int] = None
     track_wetness: Optional[int] = None
     is_fixed_setup: Optional[bool] = None
+    use_imperial_units: Optional[bool] = None
     force_mock: Optional[bool] = None
     reset_garage: Optional[bool] = None
     avg_fuel_per_lap_l: Optional[float] = None
 
 
 class MockApplyPayload(BaseModel):
-    item_id: Optional[str] = None  # Si es "all", aplica todos los recomendados en el simulador
+    item_id: Optional[str] = None
 
 
 class WindowModePayload(BaseModel):
-    preference: Optional[str] = None  # "auto" | "dashboard" | "overlay"
+    preference: Optional[str] = None
     simulated_iracing_focus: Optional[bool] = None
 
 
@@ -103,13 +104,28 @@ class NotePayload(BaseModel):
     note: str
 
 
+class SaveStoPayload(BaseModel):
+    custom_label: Optional[str] = ""
+
+
+class StoAutoTogglePayload(BaseModel):
+    enabled: bool
+
+
+class LocalIbtPayload(BaseModel):
+    full_path: str
+    apply_to_setup: bool = True
+
+
 class AppStateManager:
     def __init__(self) -> None:
         self.connector = IRacingConnector()
         self.engine = SetupEngineerEngine()
         self.watcher = WindowFocusWatcher()
+        self.sto_vault = StoVaultManager()
         self.comfort = DriverComfortProfile()
         self.notes: Dict[str, str] = {}
+        self.last_ibt_report: Optional[Dict[str, Any]] = None
         self._load_persisted()
 
     def _load_persisted(self) -> None:
@@ -121,6 +137,8 @@ class AppStateManager:
             for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "formation_lap"):
                 if k in c:
                     setattr(self.comfort, k, c[k])
+            if "auto_inject_sto" in raw:
+                self.sto_vault.auto_inject_enabled = bool(raw["auto_inject_sto"])
             self.notes = dict(raw.get("notes") or {})
         except Exception:
             pass
@@ -136,23 +154,50 @@ class AppStateManager:
                     "race_minutes": self.comfort.race_minutes,
                     "formation_lap": self.comfort.formation_lap,
                 },
+                "auto_inject_sto": self.sto_vault.auto_inject_enabled,
                 "notes": self.notes,
             }
             DATA_FILE.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         except Exception:
             pass
 
+    def apply_ibt_report(self, report: Dict[str, Any], apply_to_setup: bool = True) -> None:
+        clean_rep = {k: v for k, v in report.items() if k != "raw_car_setup"}
+        self.last_ibt_report = clean_rep
+        if apply_to_setup and report.get("ok"):
+            detected = list(report.get("detected_symptoms") or [])
+            self.comfort.active_symptoms = detected
+            # Si no estamos conectados en vivo a iRacing, cargamos también el carro/pista/setup del .ibt en el simulador
+            snap = self.connector.get_session_snapshot()
+            if snap.get("source") == "simulator":
+                self.connector.load_ibt_into_simulator(report)
+
     def build_full_payload(self) -> Dict[str, Any]:
         snapshot = self.connector.get_session_snapshot()
+        car_path = snapshot["car"]["raw_car_path"]
+        track_id = snapshot["track"]["track_id"]
+
+        # Auto-inyección de .sto en Documents/iRacing/setups/<car_path>/!_Setuponks/
+        if snapshot["source"] == "iracing_live" or self.sto_vault.auto_inject_enabled:
+            self.sto_vault.maybe_auto_inject_for_session(
+                car_path=car_path,
+                track_id=track_id,
+                track_temp_c=snapshot["conditions"]["track_temp_c"],
+                track_wetness=snapshot["conditions"]["track_wetness"],
+                balance_style=self.comfort.balance_style,
+            )
+
         plan = self.engine.generate_plan(snapshot, self.comfort)
         win = self.watcher.get_window_state()
+        sto_status = self.sto_vault.list_car_sto_status(car_path, track_id)
 
         car_id = snapshot["car"]["car_id"]
-        track_id = snapshot["track"]["track_id"]
         note_key = f"{car_id}::{track_id}"
 
-        # No enviamos el árbol crudo completo si no hace falta para mantener el WS ultraligero
-        clean_session = {k: v for k, v in snapshot.items() if k != "raw_car_setup"}
+        clean_session = {
+            k: v for k, v in snapshot.items()
+            if k not in ("raw_car_setup", "baseline_car_setup")
+        }
         clean_session["force_mock"] = self.connector.force_mock
 
         return {
@@ -160,6 +205,11 @@ class AppStateManager:
             "comfort": self.comfort.to_dict(),
             "plan": plan,
             "window": win,
+            "sto_status": sto_status,
+            "telemetry_ibt": {
+                "local_files": list_local_ibt_files(8),
+                "last_report": self.last_ibt_report,
+            },
             "note": self.notes.get(note_key, ""),
         }
 
@@ -169,7 +219,7 @@ manager = AppStateManager()
 app = FastAPI(
     title="Setuponks API",
     description="Ingeniero de Pista Inteligente en Tiempo Real para iRacing",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 app.add_middleware(
@@ -186,7 +236,7 @@ def get_health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "service": "setuponks-backend",
-        "version": "1.0.1",
+        "version": "1.1.0",
         "ui_mounted": (FRONTEND_DIST / "index.html").exists(),
     }
 
@@ -214,10 +264,7 @@ def get_catalog() -> Dict[str, Any]:
         }
         for t in TRACK_PROFILES.values()
     ]
-    symptoms = [
-        {"id": sid, **meta}
-        for sid, meta in SYMPTOM_CATALOG_ES.items()
-    ]
+    symptoms = [{"id": sid, **meta} for sid, meta in SYMPTOM_CATALOG_ES.items()]
     return {"cars": cars, "tracks": tracks, "symptoms": symptoms}
 
 
@@ -233,6 +280,12 @@ def update_comfort(payload: ComfortUpdatePayload) -> Dict[str, Any]:
         if hasattr(manager.comfort, k):
             setattr(manager.comfort, k, v)
     manager.save_persisted()
+    return manager.build_full_payload()
+
+
+@app.post("/api/garage/reanchor")
+def reanchor_baseline() -> Dict[str, Any]:
+    manager.connector.reset_live_baseline_to_current()
     return manager.build_full_payload()
 
 
@@ -259,6 +312,69 @@ def apply_in_mock_garage(payload: MockApplyPayload) -> Dict[str, Any]:
     return manager.build_full_payload()
 
 
+@app.post("/api/sto/toggle-auto")
+def toggle_sto_auto(payload: StoAutoTogglePayload) -> Dict[str, Any]:
+    manager.sto_vault.auto_inject_enabled = payload.enabled
+    manager.save_persisted()
+    return manager.build_full_payload()
+
+
+@app.post("/api/sto/save-current")
+def save_current_sto(payload: SaveStoPayload) -> Dict[str, Any]:
+    snap = manager.connector.get_session_snapshot()
+    res = manager.sto_vault.save_current_iracing_setup(
+        car_path=snap["car"]["raw_car_path"],
+        track_id=snap["track"]["track_id"],
+        track_name=snap["track"]["name"],
+        track_temp_c=snap["conditions"]["track_temp_c"],
+        track_wetness=snap["conditions"]["track_wetness"],
+        balance_style=manager.comfort.balance_style,
+        custom_label=payload.custom_label or "",
+    )
+    return {"result": res, "state": manager.build_full_payload()}
+
+
+@app.post("/api/sto/upload")
+async def upload_external_sto(
+    request: Request,
+    filename: str = Query("setup.sto"),
+) -> Dict[str, Any]:
+    body = await request.body()
+    snap = manager.connector.get_session_snapshot()
+    res = manager.sto_vault.import_external_sto(
+        file_bytes=body,
+        original_filename=filename,
+        car_path=snap["car"]["raw_car_path"],
+        track_id=snap["track"]["track_id"],
+        track_name=snap["track"]["name"],
+        track_temp_c=snap["conditions"]["track_temp_c"],
+        track_wetness=snap["conditions"]["track_wetness"],
+        balance_style=manager.comfort.balance_style,
+    )
+    return {"result": res, "state": manager.build_full_payload()}
+
+
+@app.post("/api/ibt/analyze-local")
+def analyze_local_ibt(payload: LocalIbtPayload) -> Dict[str, Any]:
+    report = analyze_ibt_path(payload.full_path)
+    if report.get("ok"):
+        manager.apply_ibt_report(report, payload.apply_to_setup)
+    return {"report": {k: v for k, v in report.items() if k != "raw_car_setup"}, "state": manager.build_full_payload()}
+
+
+@app.post("/api/ibt/upload")
+async def upload_ibt_file(
+    request: Request,
+    filename: str = Query("telemetria.ibt"),
+    apply_to_setup: bool = Query(True),
+) -> Dict[str, Any]:
+    body = await request.body()
+    report = analyze_uploaded_ibt_bytes(body, filename)
+    if report.get("ok"):
+        manager.apply_ibt_report(report, apply_to_setup)
+    return {"report": {k: v for k, v in report.items() if k != "raw_car_setup"}, "state": manager.build_full_payload()}
+
+
 @app.post("/api/window-mode")
 def update_window_mode(payload: WindowModePayload) -> Dict[str, Any]:
     if payload.preference in ("auto", "dashboard", "overlay"):
@@ -283,7 +399,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
         while True:
             state = manager.build_full_payload()
             await ws.send_json(state)
-            await asyncio.sleep(0.25)  # 4 Hz: respuesta inmediata con 0 impacto en FPS de iRacing
+            await asyncio.sleep(0.25)
     except WebSocketDisconnect:
         return
     except Exception:

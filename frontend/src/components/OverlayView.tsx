@@ -6,7 +6,7 @@ interface Props {
   state: AppState;
   onExpandDashboard: () => void;
   onMockApply: (itemId: string) => void;
-  onQuickBalance: (style: 'safe' | 'balanced' | 'agile') => void;
+  onQuickBalance: (style: 'safe' | 'balanced' | 'esports') => void;
 }
 
 export const OverlayView: React.FC<Props> = ({
@@ -15,12 +15,12 @@ export const OverlayView: React.FC<Props> = ({
   onMockApply,
   onQuickBalance,
 }) => {
-  const [showAll, setShowAll] = useState(false);
-  const { session, plan, comfort } = state;
+  const [showCompleted, setShowCompleted] = useState(false);
+  const { session, plan, comfort, sto_status } = state;
   const isSimulator = session.source === 'simulator';
 
   const pendingItems = plan.checklist.filter((c) => c.status !== 'matched');
-  const visibleItems = showAll ? plan.checklist : pendingItems;
+  const completedItems = plan.checklist.filter((c) => c.status === 'matched');
 
   const notifyInteraction = () => {
     window.setuponksDesktop?.notifyOverlayClick();
@@ -28,7 +28,6 @@ export const OverlayView: React.FC<Props> = ({
 
   return (
     <div className="overlay-hud" onPointerDown={notifyInteraction}>
-      {/* Barra superior arrastrable */}
       <div className="overlay-drag-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontWeight: 800, fontSize: '0.84rem', letterSpacing: '0.04em' }}>
@@ -41,18 +40,18 @@ export const OverlayView: React.FC<Props> = ({
               fontWeight: 700,
               padding: '2px 7px',
               borderRadius: 999,
-              background: plan.comfort_score >= 90 ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)',
-              color: plan.comfort_score >= 90 ? '#34d399' : '#fbbf24',
+              background: pendingItems.length === 0 ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)',
+              color: pendingItems.length === 0 ? '#34d399' : '#fbbf24',
             }}
           >
-            {plan.comfort_score}% Confort
+            {pendingItems.length === 0 ? '✓ LISTO' : `${pendingItems.length} por mover`}
           </span>
         </div>
 
         <div className="overlay-no-drag" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             className="btn btn-sm btn-primary"
-            title="Volver al Dashboard Completo (Alt + Tab)"
+            title="Volver al Dashboard Completo (Alt + Tab o F8)"
             onClick={onExpandDashboard}
           >
             <Maximize2 size={12} />
@@ -61,9 +60,8 @@ export const OverlayView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Sub-barra Carro + Pista + Clima */}
       <div className="overlay-subbar">
-        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 235 }}>
+        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 240 }}>
           <strong style={{ color: '#f1f5f9' }}>{session.car.name}</strong>
           <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{session.track.name}</div>
         </div>
@@ -72,38 +70,39 @@ export const OverlayView: React.FC<Props> = ({
             <Thermometer size={13} />
             {session.conditions.track_temp_c.toFixed(1)}°C
           </span>
-          {session.conditions.track_wetness >= 2 && (
+          {session.conditions.track_wetness >= 4 && (
             <span style={{ color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
               <CloudRain size={13} />
-              W{session.conditions.track_wetness}
+              MOJADO
             </span>
           )}
         </div>
       </div>
 
-      {/* Base sugerida + Filtro Pendientes/Todos */}
       <div
         className="overlay-no-drag"
         style={{
-          padding: '7px 12px',
+          padding: '6px 12px',
           borderBottom: '1px solid rgba(148,163,184,0.14)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          fontSize: '0.72rem',
+          fontSize: '0.71rem',
           background: 'rgba(56,189,248,0.06)',
         }}
       >
-        <span>
-          Base: <strong className="mono" style={{ color: '#7dd3fc' }}>{plan.recommended_base_sto}</strong>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {sto_status.last_inject?.ok
+            ? `My Setups: ${sto_status.last_inject.game_relative_path}`
+            : `Pulsa APPLY en iRacing tras mover:`}
         </span>
-        <div style={{ display: 'flex', gap: 5 }}>
+        <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
           <button
             className="btn btn-sm"
             style={{ padding: '2px 7px', fontSize: '0.68rem' }}
-            onClick={() => setShowAll(!showAll)}
+            onClick={() => setShowCompleted(!showCompleted)}
           >
-            {showAll ? `Solo Pendientes (${pendingItems.length})` : `Ver Todos (${plan.total_count})`}
+            {showCompleted ? 'Ocultar Listos' : `Listos (${completedItems.length})`}
           </button>
           {isSimulator && pendingItems.length > 0 && (
             <button
@@ -118,76 +117,83 @@ export const OverlayView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Lista compacta del Garaje */}
       <div className="overlay-list overlay-no-drag">
-        {pendingItems.length === 0 && !showAll ? (
+        {pendingItems.length === 0 ? (
           <div
             style={{
               textAlign: 'center',
-              padding: '28px 14px',
-              background: 'rgba(16, 185, 129, 0.08)',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
+              padding: '24px 14px',
+              background: 'rgba(16, 185, 129, 0.1)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
               borderRadius: 10,
             }}
           >
-            <CheckCircle2 size={32} color="#10b981" style={{ marginBottom: 8 }} />
-            <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#34d399', marginBottom: 4 }}>
+            <CheckCircle2 size={32} color="#10b981" style={{ marginBottom: 6 }} />
+            <div style={{ fontWeight: 800, fontSize: '0.94rem', color: '#34d399', marginBottom: 4 }}>
               ¡Garaje 100% Listo para Salir!
             </div>
             <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-              Combustible: <strong className="mono">{plan.fuel_plan.recommended_start_liters} L</strong> ({plan.fuel_plan.estimated_laps} vtas)
+              Gasolina: <strong className="mono">{plan.fuel_plan.recommended_start_liters} L</strong> ({plan.fuel_plan.estimated_laps} vtas)
               <br />
-              Objetivo caliente: <strong className="mono">{plan.tire_targets.target_hot_min_kpa}-{plan.tire_targets.target_hot_max_kpa} kPa</strong>
+              Presión caliente ideal: <strong className="mono">{plan.tire_targets.target_hot_min_psi}-{plan.tire_targets.target_hot_max_psi} psi</strong>
             </div>
           </div>
         ) : (
-          visibleItems.map((item) => {
-            const isMatched = item.status === 'matched';
-            return (
-              <div className={`overlay-item ${isMatched ? 'matched' : ''}`} key={item.id}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#f1f5f9' }}>
-                    {isMatched ? '✓ ' : ''}{item.parameter_es}
-                  </div>
-                  <div className="mono" style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
-                    Actual: {item.current_value}
-                  </div>
+          pendingItems.map((item) => (
+            <div className="overlay-item" key={item.id}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#f1f5f9' }}>
+                  {item.parameter_es}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                  <span
-                    className="mono"
-                    style={{
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      color: isMatched ? '#34d399' : '#fbbf24',
-                      background: isMatched ? 'rgba(16,185,129,0.12)' : 'rgba(245,158,11,0.14)',
-                      padding: '3px 7px',
-                      borderRadius: 6,
-                    }}
-                  >
-                    {item.recommended_value}
-                  </span>
-                  {isSimulator && !isMatched && (
-                    <button
-                      className="btn btn-sm"
-                      style={{ padding: '3px 6px', fontSize: '0.68rem' }}
-                      onClick={() => onMockApply(item.id)}
-                    >
-                      OK
-                    </button>
-                  )}
+                <div className="mono" style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
+                  {item.current_value} ➔ <strong style={{ color: '#fff' }}>{item.recommended_value}</strong>
                 </div>
               </div>
-            );
-          })
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                    color: '#090c10',
+                    background: '#fbbf24',
+                    padding: '3px 7px',
+                    borderRadius: 6,
+                  }}
+                >
+                  {item.action_es}
+                </span>
+                {isSimulator && (
+                  <button
+                    className="btn btn-sm"
+                    style={{ padding: '3px 6px', fontSize: '0.67rem' }}
+                    onClick={() => onMockApply(item.id)}
+                  >
+                    OK
+                  </button>
+                )}
+              </div>
+            </div>
+          ))
         )}
+
+        {showCompleted &&
+          completedItems.map((item) => (
+            <div className="overlay-item matched" key={item.id}>
+              <span style={{ fontSize: '0.75rem', color: '#94a3b8', textDecoration: 'line-through' }}>
+                ✓ {item.parameter_es}
+              </span>
+              <span className="mono" style={{ fontSize: '0.74rem', color: '#34d399', fontWeight: 700 }}>
+                {item.current_value}
+              </span>
+            </div>
+          ))}
       </div>
 
-      {/* Pie rápido para cambiar estilo sin salir de iRacing */}
       <div className="overlay-footer overlay-no-drag">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.69rem', color: '#94a3b8' }}>
-          <span>Ajuste rápido en cabina:</span>
-          <span>Alt+Tab → Dashboard Completo</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.68rem', color: '#94a3b8' }}>
+          <span>Estilo rápido:</span>
+          <span>F8 o Alt+Tab → Dashboard</span>
         </div>
         <div className="choice-grid-3">
           <button
@@ -195,7 +201,7 @@ export const OverlayView: React.FC<Props> = ({
             style={{ padding: '5px 4px', fontSize: '0.71rem' }}
             onClick={() => onQuickBalance('safe')}
           >
-            + Estable
+            SEGURO
           </button>
           <button
             className={`choice-btn ${comfort.balance_style === 'balanced' ? 'selected' : ''}`}
@@ -205,11 +211,16 @@ export const OverlayView: React.FC<Props> = ({
             Neutro
           </button>
           <button
-            className={`choice-btn ${comfort.balance_style === 'agile' ? 'selected' : ''}`}
-            style={{ padding: '5px 4px', fontSize: '0.71rem' }}
-            onClick={() => onQuickBalance('agile')}
+            className={`choice-btn ${comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? 'selected' : ''}`}
+            style={{
+              padding: '5px 4px',
+              fontSize: '0.71rem',
+              borderColor: comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? '#ef4444' : undefined,
+              color: comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? '#fca5a5' : undefined,
+            }}
+            onClick={() => onQuickBalance('esports')}
           >
-            + Rotación
+            ESPORTS
           </button>
         </div>
       </div>
