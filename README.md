@@ -6,8 +6,8 @@ Software de ingenieria de pista en tiempo real para **iRacing**. Se conecta a la
 
 En la seccion **Releases** de este repositorio estan disponibles los ejecutables para Windows (no requieren tener instalado Python ni Node.js):
 
-- `Setuponks-Instalador-v1.2.1.exe`: instalador automatico con acceso directo en el escritorio.
-- `Setuponks-Portable-v1.2.1.exe`: version portable sin instalacion.
+- `Setuponks-Instalador-v1.2.2.exe`: instalador automatico con acceso directo en el escritorio.
+- `Setuponks-Portable-v1.2.2.exe`: version portable sin instalacion.
 
 Nota para el modo flotante sobre iRacing: en `Options -> Graphics` dentro de iRacing, desmarca `Fullscreen` y `Border` (modo ventana sin bordes). Con `Alt + Tab` o la tecla `F8` se alterna entre la ventana completa y la vista compacta sobre el juego.
 

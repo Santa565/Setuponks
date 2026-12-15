@@ -143,10 +143,39 @@ def get_value_at_path(tree: Dict[str, Any], path: Optional[List[str]]) -> Any:
     return node
 
 
+GARAGE_SEGMENT_ES: Dict[str, str] = {
+    "tiresaero": "NEUMÁTICOS/AERODINÁMICA",
+    "tires": "NEUMÁTICOS",
+    "tiretype": "Tipo de neumático",
+    "leftfront": "Parte Delantera Izquierda",
+    "leftfronttire": "Parte Delantera Izquierda",
+    "lf": "Parte Delantera Izquierda",
+    "rightfront": "Delantero Derecho",
+    "rightfronttire": "Delantero Derecho",
+    "rf": "Delantero Derecho",
+    "leftrear": "Parte Trasera Izquierda",
+    "leftreartire": "Parte Trasera Izquierda",
+    "lr": "Parte Trasera Izquierda",
+    "rightrear": "Trasero Derecho",
+    "rightreartire": "Trasero Derecho",
+    "rr": "Trasero Derecho",
+    "aerosettings": "Ajustes aerodinámicos",
+    "chassis": "CHASIS",
+    "front": "Parte Delantera",
+    "rear": "Trasera",
+    "incardials": "En cabina / Frenos",
+    "brakesdriveunit": "FRENOS/UNIDAD MOTRIZ",
+    "drivetrain": "FRENOS/UNIDAD MOTRIZ",
+    "differential": "Especificaciones del diferencial trasero",
+    "suspension": "CHASIS",
+}
+
+
 def format_location_es(path: Optional[List[str]], fallback: str) -> str:
     if not path or len(path) < 2:
         return fallback
-    return " › ".join(path[:-1])
+    translated = [GARAGE_SEGMENT_ES.get(seg.lower(), seg) for seg in path[:-1]]
+    return " › ".join(translated)
 
 
 IRACING_PRESSURE_STEP_KPA = 6.89476 * 0.5  # 0.5 psi = 3.44738 kPa (salto físico real de 3-4 kPa en el garaje de iRacing)
@@ -211,6 +240,7 @@ def estimate_lap_time_seconds(car: CarProfile, track: TrackProfile, wetness: int
         "Rookie/D": 144.0,
         "GT4": 164.0,
         "GT3": 184.0,
+        "Cup": 178.0,
         "GTE": 192.0,
         "Formula": 180.0,
         "Prototype": 206.0,
@@ -323,8 +353,8 @@ class SetupEngineerEngine:
             checklist.append({
                 "id": "tire_compound",
                 "category": "Neumáticos",
-                "garage_location_es": format_location_es(comp_path, "TiresAero › TireType"),
-                "parameter_es": "Compuesto de Llantas",
+                "garage_location_es": format_location_es(comp_path, "NEUMÁTICOS › Tipo de neumático"),
+                "parameter_es": "Tipo de neumático",
                 "current_value": curr_str,
                 "recommended_value": target_comp,
                 "action_es": "Listo" if matched else f"Cambiar a {target_comp}",
@@ -350,10 +380,10 @@ class SetupEngineerEngine:
                     base_cold_kpa -= 2.0
 
             corner_specs = [
-                ("LeftFront", "Presión Delantera Izquierda (LF)", True, "left"),
-                ("RightFront", "Presión Delantera Derecha (RF)", True, "right"),
-                ("LeftRear", "Presión Trasera Izquierda (LR)", False, "left"),
-                ("RightRear", "Presión Trasera Derecha (RR)", False, "right"),
+                ("LeftFront", "Presión inicial — Parte Delantera Izquierda", True, "left"),
+                ("RightFront", "Presión inicial — Delantero Derecho", True, "right"),
+                ("LeftRear", "Presión inicial — Parte Trasera Izquierda", False, "left"),
+                ("RightRear", "Presión inicial — Trasero Derecho", False, "right"),
             ]
             tires_tel = telemetry.get("tires") or {}
 
@@ -447,8 +477,8 @@ class SetupEngineerEngine:
             checklist.append({
                 "id": "brake_bias",
                 "category": "Frenos y Cabina",
-                "garage_location_es": format_location_es(bb_path, "Brakes / Blackbox In-Car"),
-                "parameter_es": "Reparto de Frenada (Brake Bias)",
+                "garage_location_es": format_location_es(bb_path, "FRENOS/UNIDAD MOTRIZ › Especificaciones de los frenos"),
+                "parameter_es": "Reparto de la presión de frenada (Brake Bias)",
                 "current_value": curr_bb_str,
                 "recommended_value": f"{target_bb:.1f}%",
                 "action_es": "Listo" if bb_matched else build_numeric_action_label(curr_bb_val, target_bb, "%", 1),
@@ -456,10 +486,10 @@ class SetupEngineerEngine:
                 "setup_path": bb_path or ["Chassis", "Front", "BrakePressureBias"],
                 "status": "matched" if bb_matched else "adjust",
                 "priority": "high" if abs(curr_bb_val - target_bb) >= 0.8 else ("medium" if not bb_matched else "ok"),
-                "reason_es": "También puedes moverlo directo desde la Blackbox / perilla del volante sin abrir el garaje.",
+                "reason_es": "También puedes moverlo directo desde la Blackbox o perilla del volante sin abrir el garaje.",
             })
 
-        # 5. Control de Tracción y ABS (soporta TractionControlSetting1 "4 (TC-CON)" en español/inglés)
+        # 5. Control de Tracción y ABS (soporta sufijos "4 (TC-CON)", "1 (TC)", "6 (TCLA)", "3 (ABS)")
         tc_path, tc_curr = find_garage_key(
             raw_setup,
             ("TractionControlSetting1", "TcSetting", "Tc1Setting", "TractionControl", "TractionControlGain"),
@@ -487,8 +517,8 @@ class SetupEngineerEngine:
             checklist.append({
                 "id": "traction_control",
                 "category": "Frenos y Cabina",
-                "garage_location_es": format_location_es(tc_path, "InCarDials / Volante"),
-                "parameter_es": "Control de Tracción (TC1)",
+                "garage_location_es": format_location_es(tc_path, "FRENOS/UNIDAD MOTRIZ › Control de tracción"),
+                "parameter_es": "Control de tracción (TC)",
                 "current_value": f"{curr_tc}{tc_suffix}",
                 "recommended_value": f"{target_tc}{tc_suffix}",
                 "action_es": "Listo" if tc_matched else build_numeric_action_label(curr_tc, target_tc, " clic", 0),
@@ -502,6 +532,9 @@ class SetupEngineerEngine:
         abs_path, abs_curr = find_garage_key(raw_setup, ("AbsSetting", "ABS"))
         live_abs = live_controls.get("dc_abs")
         if car.has_abs and (abs_path is not None or live_abs is not None or (not is_live_iracing and not is_fixed)):
+            raw_abs_str = str(abs_curr or "4")
+            abs_suffix_match = re.search(r"(\s*\([^)]+\))", raw_abs_str)
+            abs_suffix = abs_suffix_match.group(1) if abs_suffix_match else ""
             base_abs = int(round(parse_float_from_unit(get_value_at_path(base_setup, abs_path), 4)))
             abs_delta = (
                 (1 if comfort.brake_stability == "high_stability" else (-1 if is_esports else 0))
@@ -514,12 +547,12 @@ class SetupEngineerEngine:
             checklist.append({
                 "id": "abs_setting",
                 "category": "Frenos y Cabina",
-                "garage_location_es": format_location_es(abs_path, "In-Car Dials / Volante"),
+                "garage_location_es": format_location_es(abs_path, "FRENOS/UNIDAD MOTRIZ › En cabina"),
                 "parameter_es": "Asistencia ABS",
-                "current_value": str(curr_abs),
-                "recommended_value": str(target_abs),
+                "current_value": f"{curr_abs}{abs_suffix}",
+                "recommended_value": f"{target_abs}{abs_suffix}",
                 "action_es": "Listo" if abs_matched else build_numeric_action_label(curr_abs, target_abs, " clic", 0),
-                "mock_apply_value": str(target_abs),
+                "mock_apply_value": f"{target_abs}{abs_suffix}",
                 "setup_path": abs_path or ["BrakesDriveUnit", "InCarDials", "AbsSetting"],
                 "status": "matched" if abs_matched else "adjust",
                 "priority": "medium" if not abs_matched else "ok",
@@ -559,19 +592,19 @@ class SetupEngineerEngine:
             for arb_id, label_es, apath, acurr, adelta, reason_txt in (
                 (
                     "front_arb",
-                    "Barra Estabilizadora Delantera (Front ARB)",
+                    "Ajuste de la barra estabilizadora (Parte Delantera)",
                     farb_path,
                     farb_curr,
                     farb_delta,
-                    "Más blanda ayuda a meter la trompa en curva y tragar pianos.",
+                    "Más blanda ayuda a meter la trompa en curva y absorber pianos.",
                 ),
                 (
                     "rear_arb",
-                    "Barra Estabilizadora Trasera (Rear ARB)",
+                    "Ajuste de la barra estabilizadora (Trasera)",
                     rarb_path,
                     rarb_curr,
                     rarb_delta,
-                    "Más blanda planta la cola al acelerar y evita trompos.",
+                    "Más blanda planta el eje trasero al acelerar y evita trompos.",
                 ),
             ):
                 if apath is None and is_live_iracing:
@@ -652,8 +685,8 @@ class SetupEngineerEngine:
                 checklist.append({
                     "id": "diff_preload",
                     "category": "Suspensión y Chasis",
-                    "garage_location_es": format_location_es(diff_path, "BrakesDriveUnit › Differential"),
-                    "parameter_es": "Precarga del Diferencial",
+                    "garage_location_es": format_location_es(diff_path, "FRENOS/UNIDAD MOTRIZ › Especificaciones del diferencial trasero"),
+                    "parameter_es": "Precarga del diferencial trasero",
                     "current_value": curr_diff_raw,
                     "recommended_value": target_d_str,
                     "action_es": "Listo" if diff_ok else build_numeric_action_label(curr_d, target_d, unit_lbl, 0),
@@ -664,11 +697,16 @@ class SetupEngineerEngine:
                     "reason_es": "Más precarga estabiliza al soltar gas; menos precarga ayuda a doblar cerrado y en lluvia.",
                 })
 
-            # Altura trasera relativa al valor real del carro (soporta mm y pulgadas 'in')
+            # Altura trasera / Desviación del asiento del muelle (si existe SpringPerchOffset, es el campo editable real del garaje)
+            perch_path, perch_curr = find_garage_key(raw_setup, ("SpringPerchOffset",), "Rear")
             rrh_path, rrh_curr = find_garage_key(raw_setup, ("RideHeight", "RearRideHeight"), "Rear")
-            if rrh_path is not None:
-                base_rrh_raw = str(get_value_at_path(base_setup, rrh_path) or rrh_curr)
-                curr_rrh_raw = str(rrh_curr)
+            # En carros modernos (ej. 992 Cup / GTP) RideHeight es solo lectura cuando existe SpringPerchOffset o PushrodLengthOffset
+            has_perch_only = perch_path is not None
+            if (rrh_path is not None and not has_perch_only) or has_perch_only:
+                use_path = perch_path if has_perch_only else rrh_path
+                use_curr = perch_curr if has_perch_only else rrh_curr
+                base_rrh_raw = str(get_value_at_path(base_setup, use_path) or use_curr)
+                curr_rrh_raw = str(use_curr)
                 is_inches = "in" in curr_rrh_raw.lower()
 
                 delta_mm = 0.0
@@ -683,6 +721,10 @@ class SetupEngineerEngine:
                 if "slow_straights" in symptoms and car.has_aero:
                     delta_mm -= 1.5
 
+                # En SpringPerchOffset de Porsche/GT, menor offset (o más negativo) suele subir la altura o viceversa según geometría; mantenemos delta suave de ±1.0 mm
+                if has_perch_only:
+                    delta_mm = max(-1.5, min(1.5, delta_mm * 0.4))
+
                 base_val = parse_float_from_unit(base_rrh_raw, 68.0)
                 curr_val = parse_float_from_unit(curr_rrh_raw, base_val)
 
@@ -693,23 +735,23 @@ class SetupEngineerEngine:
                     action_rrh = "Listo" if rrh_ok else build_numeric_action_label(curr_val, target_val, " in", 2)
                 else:
                     target_val = round(base_val + delta_mm, 1)
-                    rrh_ok = abs(curr_val - target_val) <= 1.2
-                    target_rrh_str = f"{target_val:.1f} mm"
-                    action_rrh = "Listo" if rrh_ok else build_numeric_action_label(curr_val, target_val, " mm", 1)
+                    rrh_ok = abs(curr_val - target_val) <= (0.45 if has_perch_only else 1.2)
+                    target_rrh_str = f"{target_val:.2f} mm" if has_perch_only else f"{target_val:.1f} mm"
+                    action_rrh = "Listo" if rrh_ok else build_numeric_action_label(curr_val, target_val, " mm", 2 if has_perch_only else 1)
 
                 checklist.append({
                     "id": "rear_ride_height",
                     "category": "Aerodinámica y Alturas",
-                    "garage_location_es": format_location_es(rrh_path, "Chassis › Rear"),
-                    "parameter_es": "Altura Trasera (Rake)",
+                    "garage_location_es": format_location_es(use_path, "CHASIS › Parte Trasera Izquierda / Trasero Derecho"),
+                    "parameter_es": "Desviación del asiento del muelle (Trasero)" if has_perch_only else "Altura de marcha trasera (Rake)",
                     "current_value": curr_rrh_raw,
                     "recommended_value": target_rrh_str,
                     "action_es": action_rrh,
                     "mock_apply_value": target_rrh_str,
-                    "setup_path": rrh_path,
+                    "setup_path": use_path,
                     "status": "matched" if rrh_ok else "adjust",
                     "priority": "medium" if not rrh_ok else "ok",
-                    "reason_es": "Calculado sobre la altura real de tu carro: bajar atrás da aplomo; subir atrás da rotación o despeje.",
+                    "reason_es": "Ajusta la inclinación trasera (rake) sobre la base real de tu carro.",
                 })
 
             # Alerón trasero (soporta formato "3.0°" en español, "4 deg" en inglés o entero)
@@ -773,8 +815,8 @@ class SetupEngineerEngine:
                     checklist.append({
                         "id": "rear_wing",
                         "category": "Aerodinámica y Alturas",
-                        "garage_location_es": format_location_es(wing_path, "Chassis › Rear"),
-                        "parameter_es": "Alerón Trasero (Rear Wing)",
+                        "garage_location_es": format_location_es(wing_path, "CHASIS › Trasera"),
+                        "parameter_es": "Ángulo del alerón trasero",
                         "current_value": curr_w_raw,
                         "recommended_value": target_w_str,
                         "action_es": "Listo" if wing_ok else build_numeric_action_label(curr_w, target_w, w_unit_lbl, 1 if has_decimal else 0),
@@ -822,8 +864,8 @@ class SetupEngineerEngine:
             checklist.append({
                 "id": "fuel_level",
                 "category": "Combustible",
-                "garage_location_es": format_location_es(fuel_path, "Chassis › Rear"),
-                "parameter_es": "Gasolina Inicial (Fuel Level)",
+                "garage_location_es": format_location_es(fuel_path, "FRENOS/UNIDAD MOTRIZ › Combustible"),
+                "parameter_es": "Nivel de combustible",
                 "current_value": curr_fuel_raw,
                 "recommended_value": rec_fuel_str,
                 "action_es": fuel_action,

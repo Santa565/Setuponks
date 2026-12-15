@@ -191,6 +191,46 @@ def test_spanish_gte_garage_porsche_911_rsr_lemans_format():
     assert "abs_setting" not in by_id
 
 
+def test_porsche_992_cup_nurburgring_combined_spanish_names():
+    """Valida que Porsche 911 Cup (992.2) en Nürburgring Combined use 25.38 km, SpringPerchOffset, (ABS)/(TC) y nombres españoles."""
+    engine = SetupEngineerEngine()
+    cup_setup = {
+        "UpdateCount": 16,
+        "Tires": {
+            "TireType": {"TireType": "Seco"},
+            "LeftFront": {"StartingPressure": "162 kPa"},
+            "RightFront": {"StartingPressure": "162 kPa"},
+            "LeftRear": {"StartingPressure": "162 kPa"},
+            "RightRear": {"StartingPressure": "162 kPa"},
+        },
+        "Chassis": {
+            "Front": {"ArbSetting": 2, "FuelLevel": "45.0 L"},
+            "LeftRear": {"RideHeight": "109.4 mm", "SpringPerchOffset": "-0.50 mm"},
+            "RightRear": {"RideHeight": "109.4 mm", "SpringPerchOffset": "-0.50 mm"},
+            "InCarDials": {"AbsSetting": "3 (ABS)", "TcSetting": "1 (TC)", "BrakePressureBias": "50.5%"},
+            "Rear": {"ArbSetting": 3, "WingAngle": 6},
+        },
+    }
+    snap = {
+        "source": "iracing_live",
+        "is_fixed_setup": False,
+        "car": {"raw_car_path": "porsche9922cup", "name": "Porsche 911 Cup (992.2)"},
+        "track": {"track_id": "nurburgring combined", "name": "Gesamtstrecke 24h", "length_km": 25.378, "altitude_m": 620},
+        "conditions": {"track_temp_c": 26.3, "wind_speed_kmh": 5.0, "track_wetness": 1},
+        "telemetry": {"tires": {}, "fuel_level_liters": 45.0, "measured_fuel_per_lap_liters": 13.13},
+        "live_controls": {},
+        "raw_car_setup": cup_setup,
+        "baseline_car_setup": cup_setup,
+    }
+    plan = engine.generate_plan(snap, DriverComfortProfile(balance_style="safe"))
+    by_id = {i["id"]: i for i in plan["checklist"]}
+    assert "NEUMÁTICOS" in by_id["pressure_leftfront"]["garage_location_es"]
+    assert "(ABS)" in by_id["abs_setting"]["recommended_value"]
+    assert "(TC)" in by_id["traction_control"]["recommended_value"]
+    assert "SpringPerchOffset" in by_id["rear_ride_height"]["setup_path"]
+    assert "CHASIS" in by_id["rear_wing"]["garage_location_es"]
+
+
 def test_window_focus_and_restore_default_state():
     r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
     assert r1["window"]["target_view"] == "overlay"

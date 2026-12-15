@@ -82,24 +82,38 @@ export const OverlayView: React.FC<Props> = ({
 
       <div className="overlay-no-drag" style={{ padding: '8px 12px', borderBottom: '1px solid #262b33', background: '#13161b' }}>
         <div style={{ fontSize: '0.66rem', color: '#9ba1ad', fontWeight: 700, letterSpacing: '0.05em', marginBottom: 5 }}>TIPO DE SETUP</div>
-        <div className="choice-grid-3">
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 0.7fr 1fr', gap: 6 }}>
           <button
             className={`choice-btn ${comfort.balance_style === 'safe' ? 'selected' : ''}`}
-            style={{ padding: '7px 4px', fontSize: '0.74rem', fontWeight: 700 }}
+            style={{
+              padding: '7px 6px',
+              fontSize: '0.74rem',
+              fontWeight: 700,
+              background: comfort.balance_style === 'safe' ? '#17231c' : undefined,
+              borderColor: comfort.balance_style === 'safe' ? '#4e8a64' : undefined,
+              color: comfort.balance_style === 'safe' ? '#9ec4ac' : undefined,
+            }}
             onClick={() => onQuickBalance('safe')}
           >
-            SEGURO
+            SAFE (SEGURO)
           </button>
           <button
             className={`choice-btn ${comfort.balance_style === 'balanced' ? 'selected' : ''}`}
-            style={{ padding: '7px 4px', fontSize: '0.74rem', fontWeight: 700 }}
+            style={{ padding: '7px 4px', fontSize: '0.71rem', fontWeight: 600 }}
             onClick={() => onQuickBalance('balanced')}
           >
             NEUTRO
           </button>
           <button
             className={`choice-btn ${comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? 'selected' : ''}`}
-            style={{ padding: '7px 4px', fontSize: '0.74rem', fontWeight: 700 }}
+            style={{
+              padding: '7px 6px',
+              fontSize: '0.74rem',
+              fontWeight: 700,
+              background: comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? '#251717' : undefined,
+              borderColor: comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? '#b0463f' : undefined,
+              color: comfort.balance_style === 'esports' || comfort.balance_style === 'agile' ? '#d99c98' : undefined,
+            }}
             onClick={() => onQuickBalance('esports')}
           >
             ESPORTS

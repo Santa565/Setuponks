@@ -439,6 +439,37 @@ CAR_PROFILES: Dict[str, CarProfile] = {
             "Depende mucho del difusor trasero: evita que la altura trasera toque el suelo a alta velocidad.",
         ],
     ),
+    "porsche9922cup": CarProfile(
+        car_id="porsche9922cup",
+        name="Porsche 911 Cup (992.2)",
+        category="Cup",
+        layout="rear_engine_rwd",
+        has_aero=True,
+        has_abs=True,
+        has_tc=True,
+        has_wet_tire_compound=True,
+        min_cold_kpa=152.0,
+        optimal_cold_26c_kpa=162.0,
+        target_hot_kpa_min=174.0,
+        target_hot_kpa_max=183.0,
+        wet_cold_kpa=182.0,
+        base_brake_bias=50.5,
+        brake_bias_step=0.25,
+        fuel_per_km_liters=0.52,
+        tank_capacity_liters=110.0,
+        baseline_sto_dry={
+            "ultra_low": "low_downforce.sto",
+            "low": "low_downforce.sto",
+            "medium": "medium_downforce.sto",
+            "high": "high_downforce.sto",
+        },
+        baseline_sto_wet="wet.sto",
+        quirks_es=[
+            "Motor trasero (38.7% peso adelante): frena recto antes de meter el volante y usa trail-braking suave para cargar el eje delantero.",
+            "Muy sensible a las barras estabilizadoras y al ángulo de alerón; en Nordschleife evita alturas demasiado bajas para no tocar fondo en compresiones.",
+        ],
+        front_bias_offset_kpa=0.0,
+    ),
 }
 
 
@@ -575,6 +606,18 @@ TRACK_PROFILES: Dict[str, TrackProfile] = {
         altitude_m=620,
         notes_es="Clima fresco frecuente en Eifel y chicane NGK con pianos altos; necesita buena absorción y rotación en curvas medias.",
     ),
+    "nurburgring_combined": TrackProfile(
+        track_id="nurburgring_combined",
+        name="Nürburgring Combined (Gesamtstrecke 24h)",
+        length_km=25.378,
+        downforce_level="medium",
+        kerb_severity="moderate",
+        bumpiness="bumpy",
+        braking_severity="heavy",
+        loaded_side="balanced",
+        altitude_m=620,
+        notes_es="Trazado muy largo y bacheado con saltos y compresiones: prioridad a suspensión absorbente, estabilidad en alta velocidad y cálculo preciso de combustible.",
+    ),
     "lemans": TrackProfile(
         track_id="lemans",
         name="Circuit des 24 Heures du Mans",
@@ -628,6 +671,9 @@ def resolve_car_profile(
         "cadillacvseries": "cadillacvseriesrgtp",
         "991rsr": "porsche991rsr",
         "rsr": "porsche991rsr",
+        "9922cup": "porsche9922cup",
+        "992cup": "porsche9922cup",
+        "911 cup": "porsche9922cup",
     }
     combined = f"{norm_path} {norm_name}"
     for key, target_id in aliases.items():
@@ -803,6 +849,10 @@ def resolve_track_profile(
     combined = f"{track_name} {track_display_name}".lower()
 
     keywords = {
+        "combined": "nurburgring_combined",
+        "gesamtstrecke": "nurburgring_combined",
+        "nordschleife": "nurburgring_combined",
+        "24h": "nurburgring_combined",
         "spa": "spa",
         "monza": "monza",
         "watkins": "watkinsglen",

@@ -179,7 +179,7 @@ export const App: React.FC = () => {
           <div className="brand-logo">
             <Activity size={18} color="#9ba1ad" />
             <span>SETUPONKS</span>
-            <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>v1.2.1</span>
+            <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>v1.2.2</span>
           </div>
 
           <div className={`status-pill ${isLive ? 'live' : 'sim'}`}>
