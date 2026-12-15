@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Fuel, Gauge, Lightbulb, Save } from 'lucide-react';
+import { Fuel, Gauge, FileText, Save } from 'lucide-react';
 import { AppState } from '../types';
 
 interface Props {
@@ -35,15 +35,14 @@ export const TelemetryAndNotes: React.FC<Props> = ({ state, onSaveNote }) => {
 
   return (
     <>
-      {/* Telemetría de Neumáticos y Combustible */}
       <div className="card">
         <div className="card-header">
           <div className="card-title">
-            <Gauge size={15} color="#10b981" />
-            Ventana de Neumáticos y Estrategia de Combustible
+            <Gauge size={14} color="#9ba1ad" />
+            Neumáticos y Combustible
           </div>
           <span className="tag mono">
-            Hot Obj: {tire_targets.target_hot_min_kpa}-{tire_targets.target_hot_max_kpa} kPa ({tire_targets.target_hot_min_psi}-{tire_targets.target_hot_max_psi} psi)
+             Ventana caliente: {tire_targets.target_hot_min_kpa}-{tire_targets.target_hot_max_kpa} kPa ({tire_targets.target_hot_min_psi}-{tire_targets.target_hot_max_psi} psi)
           </span>
         </div>
 
@@ -58,25 +57,25 @@ export const TelemetryAndNotes: React.FC<Props> = ({ state, onSaveNote }) => {
               <div className="tire-card" key={key}>
                 <div className="tire-corner-title">
                   <span>{short}</span>
-                  <span className="mono" style={{ color: '#94a3b8' }}>
+                  <span className="mono" style={{ color: '#9ba1ad' }}>
                     Frío: {t.cold_kpa > 0 ? `${t.cold_kpa.toFixed(0)} kPa` : '--'}
                   </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <span style={{ fontSize: '0.73rem', color: '#64748b' }}>Últ. Caliente:</span>
+                  <span style={{ fontSize: '0.72rem', color: '#6b7280' }}>Últ. Caliente:</span>
                   <span
                     className="mono"
                     style={{
-                      fontSize: '0.9rem',
+                      fontSize: '0.88rem',
                       fontWeight: 700,
-                      color: t.last_hot_kpa <= 0 ? '#64748b' : hotOk ? '#34d399' : '#fb923c',
+                      color: t.last_hot_kpa <= 0 ? '#6b7280' : hotOk ? '#9ec4ac' : '#d9be8c',
                     }}
                   >
-                    {t.last_hot_kpa > 0 ? `${t.last_hot_kpa.toFixed(0)} kPa` : 'Sin vueltas'}
+                    {t.last_hot_kpa > 0 ? `${t.last_hot_kpa.toFixed(0)} kPa` : 'Sin lectura'}
                   </span>
                 </div>
                 {t.temps_omi_c.length === 3 && (
-                  <div className="mono" style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: 3 }}>
+                  <div className="mono" style={{ fontSize: '0.69rem', color: '#9ba1ad', marginTop: 3 }}>
                     OMI: {t.temps_omi_c.map((c) => `${c.toFixed(0)}°`).join(' / ')}
                   </div>
                 )}
@@ -86,8 +85,8 @@ export const TelemetryAndNotes: React.FC<Props> = ({ state, onSaveNote }) => {
         </div>
 
         <div className="card-title" style={{ marginBottom: 8 }}>
-          <Fuel size={14} color="#38bdf8" />
-          Cálculo de Combustible
+          <Fuel size={14} color="#9ba1ad" />
+          Estrategia de Combustible
         </div>
         <div className="fuel-summary-grid">
           <div className="metric-box">
@@ -101,38 +100,37 @@ export const TelemetryAndNotes: React.FC<Props> = ({ state, onSaveNote }) => {
             <div className="metric-sub">por vuelta</div>
           </div>
           <div className="metric-box">
-            <div className="metric-label">Para Salir</div>
-            <div className="metric-value" style={{ color: '#38bdf8' }}>
+            <div className="metric-label">Carga Inicial</div>
+            <div className="metric-value">
               {fuel_plan.recommended_start_liters} L
             </div>
             <div className="metric-sub">
-              {fuel_plan.needs_pit_stop ? `¡Pit req! (${fuel_plan.total_fuel_needed_liters} L tot)` : 'Sin parada'}
+              {fuel_plan.needs_pit_stop ? `Parada req. (${fuel_plan.total_fuel_needed_liters} L tot)` : 'Sin parada'}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Consejos del Ingeniero + Notas Personales */}
       <div className="card">
         <div className="card-header">
           <div className="card-title">
-            <Lightbulb size={15} color="#fbbf24" />
-            Notas de Pilotaje ({state.session.car.name})
+            <FileText size={14} color="#9ba1ad" />
+            Referencias Técnicos ({state.session.car.name})
           </div>
         </div>
-        <ul style={{ paddingLeft: 18, fontSize: '0.79rem', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+        <ul style={{ paddingLeft: 18, fontSize: '0.78rem', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
           {driver_tips_es.map((tip, idx) => (
             <li key={idx}>{tip}</li>
           ))}
         </ul>
 
         <div className="control-label">
-          <span>Tus apuntes para este Carro + Pista</span>
-          {savedToast && <span style={{ color: '#34d399' }}>✓ Guardado</span>}
+          <span>Notas personales (Carro + Circuito)</span>
+          {savedToast && <span style={{ color: '#9ec4ac' }}>Guardado</span>}
         </div>
         <textarea
           className="textarea-field"
-          placeholder="Ej: Con tanque lleno frenar en el cartel de 120m en T1; subir +1 TC en las últimas 5 vueltas..."
+          placeholder="Referencias de frenada, desgaste o cambios para final de carrera..."
           value={draftNote}
           onChange={(e) => setDraftNote(e.target.value)}
         />

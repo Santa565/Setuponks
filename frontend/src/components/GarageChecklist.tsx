@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
+  Check,
   ArrowRight,
   Wrench,
   FileCode2,
-  Sparkles,
   RefreshCw,
   ChevronDown,
   ChevronUp,
@@ -41,93 +40,88 @@ export const GarageChecklist: React.FC<Props> = ({
     <div className="card">
       <div className="card-header">
         <div className="card-title">
-          <Wrench size={15} color="#38bdf8" />
-          Pasos en el Garaje de iRacing ({pendingItems.length} por mover · {completedItems.length} listos)
+          <Wrench size={14} color="#9ba1ad" />
+          Ajustes del Garaje ({pendingItems.length} pendientes · {completedItems.length} aplicados)
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           {!isSimulator && (
             <button
               className="btn btn-sm"
-              title="Si acabas de cargar otro archivo .sto en iRacing, pulsa aquí para recalcular los clics desde ese setup"
+              title="Recalcular ajustes tomando como punto de partida el setup que tienes cargado ahora"
               onClick={onReanchorBaseline}
             >
               <RefreshCw size={12} />
-              Tomar Garaje Actual como Base
+              Usar Garaje Actual como Base
             </button>
           )}
           {isSimulator && pendingItems.length > 0 && (
             <button className="btn btn-emerald btn-sm" onClick={() => onMockApply('all')}>
-              <Sparkles size={13} />
-              Simular &quot;Apply&quot; de Todo ({pendingItems.length})
+              Aplicar Todo en Simulador ({pendingItems.length})
             </button>
           )}
         </div>
       </div>
 
-      {/* Instrucción clara sobre el botón Apply de iRacing */}
       <div
         style={{
-          background: 'rgba(56, 189, 248, 0.08)',
-          border: '1px solid rgba(56, 189, 248, 0.25)',
-          borderRadius: 9,
-          padding: '9px 13px',
-          fontSize: '0.78rem',
-          color: '#cbd5e1',
+          background: '#13161b',
+          border: '1px solid #262b33',
+          borderRadius: 6,
+          padding: '9px 12px',
+          fontSize: '0.77rem',
+          color: '#9ba1ad',
           marginBottom: 12,
           lineHeight: 1.4,
         }}
       >
-        <strong style={{ color: '#7dd3fc' }}>¿Cómo funciona?</strong> Cambia en iRacing los pasos de la lista{' '}
-        <strong>Por Mover</strong> y pulsa el botón <strong>APPLY</strong> abajo en el garaje del juego. Apenas pulses{' '}
-        <strong>Apply</strong>, cada paso se tachará solo y bajará a <strong>Ya Listos ✓</strong>.
+        <strong style={{ color: '#e6e8ec' }}>Instrucción:</strong> Ajusta en iRacing los valores pendientes y pulsa el botón{' '}
+        <strong style={{ color: '#e6e8ec' }}>APPLY</strong> abajo en el garaje. Al pulsar Apply, cada fila pasará automáticamente a la sección de aplicados.
       </div>
 
       {!isFixedSetup && (
         <div className="base-sto-box">
           <div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: 2 }}>
-              Base recomendada en pestaña &quot;iRacing Setups&quot; (o !_Setuponks en &quot;My Setups&quot;):
+            <div style={{ fontSize: '0.72rem', color: '#9ba1ad', marginBottom: 2 }}>
+              Archivo base sugerido en &quot;iRacing Setups&quot; (o carpeta !_Setuponks en &quot;My Setups&quot;):
             </div>
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 7 }}>
-              <FileCode2 size={16} color="#38bdf8" />
-              <span className="mono" style={{ color: '#38bdf8' }}>{recommendedBaseSto}</span>
+            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#e6e8ec', display: 'flex', alignItems: 'center', gap: 7 }}>
+              <FileCode2 size={15} color="#9ba1ad" />
+              <span className="mono">{recommendedBaseSto}</span>
             </div>
             {localStoFiles.length > 0 && (
-              <div style={{ fontSize: '0.71rem', color: '#64748b', marginTop: 2 }}>
-                En tu carpeta del carro: {localStoFiles.slice(0, 4).join(', ')}
+              <div style={{ fontSize: '0.71rem', color: '#6b7280', marginTop: 2 }}>
+                En tu carpeta local: {localStoFiles.slice(0, 4).join(', ')}
               </div>
             )}
           </div>
           <div className="tag">
-            Cargado: <span className="mono">{loadedSetupName}</span>
+            Activo: <span className="mono">{loadedSetupName}</span>
           </div>
         </div>
       )}
 
-      {/* BLOQUE 1: PASOS PENDIENTES POR MOVER */}
       <div className="category-block">
-        <div className="category-heading" style={{ color: pendingItems.length === 0 ? '#10b981' : '#fbbf24' }}>
+        <div className="category-heading" style={{ color: pendingItems.length === 0 ? '#9ec4ac' : '#d9be8c' }}>
           {pendingItems.length === 0
-            ? '✓ 0 PASOS PENDIENTES'
-            : `1. PASOS POR MOVER EN EL GARAJE (${pendingItems.length})`}
+            ? 'SIN AJUSTES PENDIENTES'
+            : `PENDIENTES POR AJUSTAR (${pendingItems.length})`}
         </div>
 
         {pendingItems.length === 0 ? (
           <div
             style={{
-              background: 'rgba(16, 185, 129, 0.1)',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
-              borderRadius: 11,
-              padding: '22px 16px',
+              background: '#17231c',
+              border: '1px solid #2c4a37',
+              borderRadius: 6,
+              padding: '20px 16px',
               textAlign: 'center',
             }}
           >
-            <CheckCircle2 size={36} color="#10b981" style={{ marginBottom: 6 }} />
-            <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#34d399', marginBottom: 3 }}>
-              ¡Carro 100% Listo para Salir a Pista!
+            <div style={{ fontSize: '0.96rem', fontWeight: 700, color: '#9ec4ac', marginBottom: 4 }}>
+              Garaje configurado al 100%
             </div>
-            <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-              Todos los parámetros de tu garaje coinciden con las condiciones actuales de la pista y tu perfil de confort.
+            <div style={{ fontSize: '0.78rem', color: '#9ba1ad' }}>
+              Todos los parámetros coinciden con las condiciones actuales de pista y el modo seleccionado.
             </div>
           </div>
         ) : (
@@ -138,7 +132,7 @@ export const GarageChecklist: React.FC<Props> = ({
                 key={item.id}
               >
                 <div>
-                  <div style={{ fontSize: '0.68rem', color: '#38bdf8', fontWeight: 700, marginBottom: 2 }}>
+                  <div style={{ fontSize: '0.68rem', color: '#9ba1ad', fontWeight: 600, marginBottom: 2 }}>
                     {item.category} · <span className="mono">{item.garage_location_es}</span>
                   </div>
                   <div className="param-title">{item.parameter_es}</div>
@@ -149,25 +143,25 @@ export const GarageChecklist: React.FC<Props> = ({
                   <div
                     className="mono"
                     style={{
-                      fontSize: '0.86rem',
-                      fontWeight: 800,
-                      color: '#090c10',
-                      background: item.priority === 'critical' ? '#f87171' : '#fbbf24',
-                      padding: '4px 10px',
-                      borderRadius: 6,
+                      fontSize: '0.82rem',
+                      fontWeight: 700,
+                      color: item.priority === 'critical' ? '#f2dad8' : '#111315',
+                      background: item.priority === 'critical' ? '#8c3732' : '#c29648',
+                      padding: '3px 9px',
+                      borderRadius: 4,
                       whiteSpace: 'nowrap',
                     }}
                   >
                     {item.action_es}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' }}>
-                    <span className="mono" style={{ color: '#94a3b8' }}>
-                      Tienes: {item.current_value}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.77rem' }}>
+                    <span className="mono" style={{ color: '#9ba1ad' }}>
+                      Actual: {item.current_value}
                     </span>
-                    <ArrowRight size={13} color="#64748b" />
-                    <strong className="mono" style={{ color: '#f1f5f9' }}>
-                      Pon: {item.recommended_value}
+                    <ArrowRight size={13} color="#6b7280" />
+                    <strong className="mono" style={{ color: '#e6e8ec' }}>
+                      Objetivo: {item.recommended_value}
                     </strong>
                     {isSimulator && (
                       <button
@@ -175,7 +169,7 @@ export const GarageChecklist: React.FC<Props> = ({
                         style={{ marginLeft: 4 }}
                         onClick={() => onMockApply(item.id)}
                       >
-                        Simular Apply
+                        Aplicar
                       </button>
                     )}
                   </div>
@@ -186,7 +180,6 @@ export const GarageChecklist: React.FC<Props> = ({
         )}
       </div>
 
-      {/* BLOQUE 2: PASOS YA APLICADOS (VERDES / TACHADOS) */}
       {completedItems.length > 0 && (
         <div className="category-block" style={{ marginTop: 14 }}>
           <button
@@ -195,11 +188,11 @@ export const GarageChecklist: React.FC<Props> = ({
               width: '100%',
               background: 'transparent',
               border: 'none',
-              borderBottom: '1px solid rgba(16, 185, 129, 0.28)',
+              borderBottom: '1px solid #262b33',
               paddingBottom: 6,
               marginBottom: 8,
-              color: '#34d399',
-              fontSize: '0.75rem',
+              color: '#9ec4ac',
+              fontSize: '0.73rem',
               fontWeight: 700,
               textTransform: 'uppercase',
               letterSpacing: '0.05em',
@@ -209,7 +202,7 @@ export const GarageChecklist: React.FC<Props> = ({
               cursor: 'pointer',
             }}
           >
-            <span>✓ Ya Listos en tu Garaje ({completedItems.length})</span>
+            <span>Aplicados en Garaje ({completedItems.length})</span>
             {showCompleted ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
 
@@ -219,23 +212,23 @@ export const GarageChecklist: React.FC<Props> = ({
                 <div
                   className="check-row matched"
                   key={item.id}
-                  style={{ padding: '8px 12px' }}
+                  style={{ padding: '7px 12px' }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <CheckCircle2 size={16} color="#10b981" />
-                    <span style={{ fontSize: '0.83rem', color: '#cbd5e1', textDecoration: 'line-through', opacity: 0.85 }}>
+                    <Check size={14} color="#76ad8b" />
+                    <span style={{ fontSize: '0.82rem', color: '#9ba1ad', textDecoration: 'line-through' }}>
                       {item.parameter_es}
                     </span>
                   </div>
                   <span
                     className="mono"
                     style={{
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      color: '#34d399',
+                      fontSize: '0.79rem',
+                      fontWeight: 600,
+                      color: '#9ec4ac',
                     }}
                   >
-                    ✓ {item.current_value}
+                    {item.current_value}
                   </span>
                 </div>
               ))}

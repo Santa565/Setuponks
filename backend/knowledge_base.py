@@ -409,6 +409,36 @@ CAR_PROFILES: Dict[str, CarProfile] = {
             "Altísima dependencia del efecto suelo: tocar fondo (bottoming) rompe el agarre aerodinámico de golpe.",
         ],
     ),
+    "porsche991rsr": CarProfile(
+        car_id="porsche991rsr",
+        name="Porsche 911 RSR (GTE)",
+        category="GTE",
+        layout="mid_engine_rwd",
+        has_aero=True,
+        has_abs=False,
+        has_tc=True,
+        has_wet_tire_compound=True,
+        min_cold_kpa=165.0,
+        optimal_cold_26c_kpa=172.0,
+        target_hot_kpa_min=180.0,
+        target_hot_kpa_max=189.0,
+        wet_cold_kpa=188.0,
+        base_brake_bias=56.4,
+        brake_bias_step=0.2,
+        fuel_per_km_liters=0.525,
+        tank_capacity_liters=99.0,
+        baseline_sto_dry={
+            "ultra_low": "lemans_low_downforce.sto",
+            "low": "low_downforce.sto",
+            "medium": "medium_downforce.sto",
+            "high": "high_downforce.sto",
+        },
+        baseline_sto_wet="wet.sto",
+        quirks_es=[
+            "GTE SIN ABS: si el asfalto está frío (<21 °C) y llevas el Brake Bias muy atrás, bloquearás el eje trasero y trompearás en frenada fuerte.",
+            "Depende mucho del difusor trasero: evita que la altura trasera toque el suelo a alta velocidad.",
+        ],
+    ),
 }
 
 
@@ -545,6 +575,18 @@ TRACK_PROFILES: Dict[str, TrackProfile] = {
         altitude_m=620,
         notes_es="Clima fresco frecuente en Eifel y chicane NGK con pianos altos; necesita buena absorción y rotación en curvas medias.",
     ),
+    "lemans": TrackProfile(
+        track_id="lemans",
+        name="Circuit des 24 Heures du Mans",
+        length_km=13.626,
+        downforce_level="ultra_low",
+        kerb_severity="moderate",
+        bumpiness="bumpy",
+        braking_severity="heavy",
+        loaded_side="balanced",
+        altitude_m=65,
+        notes_es="Rectas larguísimas (Mulsanne) que enfrían los neumáticos y frenadas violentas hacia chicanas: requiere bajo alerón pero mucha estabilidad de frenada para no bloquear en frío.",
+    ),
 }
 
 
@@ -584,14 +626,17 @@ def resolve_car_profile(
         "f4": "dallaraf4",
         "fiaf4": "dallaraf4",
         "cadillacvseries": "cadillacvseriesrgtp",
+        "991rsr": "porsche991rsr",
+        "rsr": "porsche991rsr",
     }
     combined = f"{norm_path} {norm_name}"
     for key, target_id in aliases.items():
         if key in combined:
             return CAR_PROFILES[target_id]
 
-    # Inferencia dinámica universal para cualquier otro GT3, GT4, GTP, Fórmula o Turismo
+    # Inferencia dinámica universal para cualquier otro GTE, GT3, GT4, GTP, Fórmula o Turismo
     setup_dump = str(raw_car_setup or {}).lower()
+    is_gte = any(k in combined for k in ("gte", "c8r", "488gte", "m8gte", "fordgt"))
     is_gt3 = "gt3" in combined
     is_gt4 = "gt4" in combined
     is_gtp = any(k in combined for k in ("gtp", "lmdh", "lmp2", "arx06", "963"))
@@ -600,6 +645,35 @@ def resolve_car_profile(
     has_aero = is_gt3 or is_gt4 or is_gtp or is_formula or ("wing" in setup_dump)
     has_abs = is_gt3 or is_gt4 or ("abs" in setup_dump)
     has_tc = is_gt3 or is_gt4 or is_gtp or ("tc" in setup_dump or "traction" in setup_dump)
+
+    if is_gte:
+        return CarProfile(
+            car_id=norm_path or "dynamic_gte",
+            name=car_screen_name or car_path or "GTE Detectado",
+            category="GTE",
+            layout="mid_engine_rwd",
+            has_aero=True,
+            has_abs=False,
+            has_tc=True,
+            has_wet_tire_compound=True,
+            min_cold_kpa=165.0,
+            optimal_cold_26c_kpa=172.0,
+            target_hot_kpa_min=180.0,
+            target_hot_kpa_max=189.0,
+            wet_cold_kpa=188.0,
+            base_brake_bias=56.0,
+            brake_bias_step=0.2,
+            fuel_per_km_liters=0.53,
+            tank_capacity_liters=98.0,
+            baseline_sto_dry={
+                "ultra_low": "low_downforce.sto",
+                "low": "low_downforce.sto",
+                "medium": "medium_downforce.sto",
+                "high": "high_downforce.sto",
+            },
+            baseline_sto_wet="wet.sto",
+            quirks_es=["Vehículo GTE sin ABS: cuida no bloquear ruedas traseras en asfalto frío."],
+        )
 
     if is_gt3:
         return CarProfile(
@@ -744,6 +818,8 @@ def resolve_track_profile(
         "okayama": "okayama",
         "nurburgring": "nurburgring",
         "nürburgring": "nurburgring",
+        "lemans": "lemans",
+        "le mans": "lemans",
     }
     for kw, tid in keywords.items():
         if kw in combined:

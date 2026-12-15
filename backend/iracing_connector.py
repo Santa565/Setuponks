@@ -595,11 +595,20 @@ class IRacingConnector:
             cpath, cnode = find_corner_dict_in_setup(car_setup or {}, key)
             start_raw = cnode.get("StartingPressure") or cnode.get("ColdPressure") or ""
             hot_raw = cnode.get("LastHotPressure") or cnode.get("HotPressure") or ""
-            temps_val = cnode.get("LastTempsOMI") or cnode.get("TempsOMI") or ""
+            is_imo = "LastTempsIMO" in cnode or "TempsIMO" in cnode
+            temps_val = (
+                cnode.get("LastTempsOMI")
+                or cnode.get("TempsOMI")
+                or cnode.get("LastTempsIMO")
+                or cnode.get("TempsIMO")
+                or ""
+            )
             if isinstance(temps_val, list):
                 temps_nums = [parse_float_from_unit(x) for x in temps_val]
             else:
                 temps_nums = [parse_float_from_unit(x) for x in str(temps_val).split(",") if str(x).strip()]
+            if is_imo and len(temps_nums) >= 3:
+                temps_nums = list(reversed(temps_nums[:3]))
 
             cold_kpa = pressure_to_kpa(start_raw)
             live_kpa = live_cold_map.get(key)

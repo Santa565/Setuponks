@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { FolderSync, Upload, Save, FileChartColumn, CheckCircle2 } from 'lucide-react';
+import { FolderSync, Upload, Save, FileChartColumn, Check } from 'lucide-react';
 import { AppState } from '../types';
 import {
   analyzeLocalIbt,
@@ -44,7 +44,7 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
       const res = await uploadAndAnalyzeIbtFile(file);
       onStateChange(res.state);
       if (res.report.ok) {
-        setFeedbackMsg(`Telemetría ${file.name} analizada y aplicada a la receta.`);
+        setFeedbackMsg(`Telemetría ${file.name} cargada y aplicada.`);
       } else {
         setFeedbackMsg(res.report.message || 'No se pudo leer el archivo .ibt');
       }
@@ -68,48 +68,47 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
 
   return (
     <div className="card">
-      {/* 1. Carpeta Automática de Setups (.sto) en iRacing */}
       <div className="card-header">
         <div className="card-title">
-          <FolderSync size={15} color="#38bdf8" />
-          Subida Automática a Carpeta de iRacing (My Setups)
+          <FolderSync size={14} color="#9ba1ad" />
+          Carpeta de Setups de iRacing (My Setups)
         </div>
-        <label style={{ fontSize: '0.75rem', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+        <label style={{ fontSize: '0.74rem', color: '#9ba1ad', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={sto_status.auto_inject_enabled}
             onChange={async (e) => onStateChange(await toggleStoAutoInject(e.target.checked))}
           />
-          Auto-inyectar al entrar
+          Auto-copiar al entrar
         </label>
       </div>
 
-      <p style={{ fontSize: '0.77rem', color: '#94a3b8', lineHeight: 1.4, marginBottom: 10 }}>
-        Setuponks copia automáticamente el mejor <code>.sto</code> disponible en{' '}
-        <strong className="mono" style={{ color: '#7dd3fc' }}>My Setups &gt; !_Setuponks</strong> para esta carrera.
-        Cuando dejes un setup a tu gusto en iRacing, guárdalo aquí con 1 clic para que se cargue solo en tus próximas carreras:
+      <p style={{ fontSize: '0.76rem', color: '#9ba1ad', lineHeight: 1.4, marginBottom: 10 }}>
+        Copia automáticamente el mejor <code>.sto</code> guardado en{' '}
+        <strong className="mono" style={{ color: '#e6e8ec' }}>My Setups &gt; !_Setuponks</strong>.
+        Puedes guardar el setup actual del juego o importar un archivo <code>.sto</code> externo:
       </p>
 
       {sto_status.last_inject && sto_status.last_inject.ok && (
         <div
           style={{
-            background: 'rgba(16, 185, 129, 0.1)',
-            border: '1px solid rgba(16, 185, 129, 0.35)',
-            borderRadius: 8,
+            background: '#17231c',
+            border: '1px solid #2c4a37',
+            borderRadius: 6,
             padding: '8px 11px',
-            fontSize: '0.77rem',
-            color: '#6ee7b7',
+            fontSize: '0.76rem',
+            color: '#9ec4ac',
             marginBottom: 10,
             display: 'flex',
             alignItems: 'center',
             gap: 8,
           }}
         >
-          <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+          <Check size={15} style={{ flexShrink: 0 }} />
           <div>
-            <strong>Disponible en tu garaje de iRacing:</strong>{' '}
+            <strong>Archivo en carpeta del juego:</strong>{' '}
             <span className="mono">{sto_status.last_inject.game_relative_path}</span>
-            <div style={{ fontSize: '0.71rem', color: '#94a3b8' }}>{sto_status.last_inject.reason}</div>
+            <div style={{ fontSize: '0.71rem', color: '#9ba1ad' }}>{sto_status.last_inject.reason}</div>
           </div>
         </div>
       )}
@@ -118,19 +117,18 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
         <button
           className="btn btn-emerald btn-sm"
           onClick={handleSaveCurrentSto}
-          title="Toma el setup actual de iRacing (-Current-) y lo guarda como archivo .sto para esta pista y temperatura"
+          title="Guarda el setup activo de iRacing (-Current-) en My Setups y en la Bóveda"
         >
           <Save size={13} />
-          Guardar Setup Actual de iRacing en Bóveda (.sto)
+          Guardar Setup Actual de iRacing (.sto)
         </button>
 
         <button
           className="btn btn-sm"
           onClick={() => stoInputRef.current?.click()}
-          title="Importa un archivo .sto que te haya pasado un amigo y súbelo directo a la carpeta del carro en iRacing"
         >
           <Upload size={13} />
-          Importar .sto a iRacing
+          Importar archivo .sto
         </button>
         <input
           ref={stoInputRef}
@@ -142,17 +140,16 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
       </div>
 
       {feedbackMsg && (
-        <div style={{ fontSize: '0.75rem', color: '#38bdf8', marginBottom: 12 }}>
+        <div style={{ fontSize: '0.74rem', color: '#d1d5db', marginBottom: 12 }}>
           {feedbackMsg}
         </div>
       )}
 
-      {/* 2. Analizador de Telemetría .ibt (Alt + L en iRacing) */}
-      <div style={{ borderTop: '1px solid rgba(148,163,184,0.14)', paddingTop: 12 }}>
+      <div style={{ borderTop: '1px solid #262b33', paddingTop: 12 }}>
         <div className="card-header" style={{ marginBottom: 6 }}>
           <div className="card-title">
-            <FileChartColumn size={15} color="#f59e0b" />
-            Analizador de Telemetría (.ibt — Tecla Alt+L en pista)
+            <FileChartColumn size={14} color="#9ba1ad" />
+            Lectura de Telemetría (.ibt — Alt+L en pista)
           </div>
           <button
             className="btn btn-primary btn-sm"
@@ -160,7 +157,7 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
             onClick={() => ibtInputRef.current?.click()}
           >
             <Upload size={12} />
-            {loadingIbt ? 'Analizando...' : 'Cargar Archivo .ibt'}
+            {loadingIbt ? 'Analizando...' : 'Cargar .ibt'}
           </button>
           <input
             ref={ibtInputRef}
@@ -171,9 +168,8 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
           />
         </div>
 
-        <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: 8 }}>
-          Si das 2-3 vueltas con telemetría activada (<code>Alt + L</code> en iRacing) o cargas el <code>.ibt</code> de un amigo,
-          Setuponks mide subviraje, sobreviraje, exceso de ABS, roce con el suelo y consumo real por vuelta:
+        <p style={{ fontSize: '0.74rem', color: '#9ba1ad', marginBottom: 8 }}>
+          Carga un archivo <code>.ibt</code> para diagnosticar bloqueos de freno, temperatura real de carcasa, balance en curva y consumo por vuelta:
         </p>
 
         {telemetry_ibt.local_files.length > 0 && (
@@ -184,7 +180,7 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
                 className="btn btn-sm"
                 onClick={() => handleLocalIbtClick(f.full_path)}
               >
-                Analizar: {f.filename} ({f.size_mb} MB)
+                {f.filename} ({f.size_mb} MB)
               </button>
             ))}
           </div>
@@ -193,19 +189,19 @@ export const StoAndIbtPanel: React.FC<Props> = ({ state, onStateChange }) => {
         {rep && rep.ok && (
           <div
             style={{
-              background: '#090c10',
-              border: '1px solid rgba(245, 158, 11, 0.35)',
-              borderRadius: 8,
+              background: '#101215',
+              border: '1px solid #383e4a',
+              borderRadius: 6,
               padding: '10px 12px',
-              fontSize: '0.76rem',
+              fontSize: '0.75rem',
             }}
           >
-            <div style={{ fontWeight: 700, color: '#fde68a', marginBottom: 4 }}>
-              Diagnóstico IBT: {rep.car_name} en {rep.track_display} ({rep.laps_recorded} vtas · {rep.track_temp_c}°C)
+            <div style={{ fontWeight: 700, color: '#e6e8ec', marginBottom: 4 }}>
+              Telemetría: {rep.car_name} — {rep.track_display} ({rep.laps_recorded} vtas · {rep.track_temp_c}°C)
             </div>
             {rep.measured_fuel_per_lap_liters ? (
-              <div className="mono" style={{ color: '#38bdf8', marginBottom: 4 }}>
-                Consumo real medido: {rep.measured_fuel_per_lap_liters} L / vuelta
+              <div className="mono" style={{ color: '#9ba1ad', marginBottom: 4 }}>
+                Consumo medido: {rep.measured_fuel_per_lap_liters} L / vuelta
               </div>
             ) : null}
             <ul style={{ paddingLeft: 16, color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 3 }}>

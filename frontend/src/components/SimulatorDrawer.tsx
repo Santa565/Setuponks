@@ -24,9 +24,9 @@ export const SimulatorDrawer: React.FC<Props> = ({ state, catalog, onUpdateMock 
   return (
     <div className="sim-drawer">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div className="card-title" style={{ color: '#fbbf24' }}>
-          <FlaskConical size={16} />
-          Simulador de Pruebas (Activo mientras no estés dentro de la pista 3D de iRacing)
+        <div className="card-title" style={{ color: '#e6e8ec' }}>
+          <FlaskConical size={15} color="#9ba1ad" />
+          Simulador de Escenarios (activo fuera de pista)
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
@@ -92,7 +92,7 @@ export const SimulatorDrawer: React.FC<Props> = ({ state, catalog, onUpdateMock 
         <div>
           <label className="control-label">
             <span>Temp. Asfalto</span>
-            <span className="mono" style={{ color: '#fb923c' }}>{conditions.track_temp_c.toFixed(1)} °C</span>
+            <span className="mono" style={{ color: '#e6e8ec' }}>{conditions.track_temp_c.toFixed(1)} °C</span>
           </label>
           <input
             type="range"

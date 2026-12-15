@@ -1,23 +1,20 @@
 """
 Analizador Automático de Archivos de Telemetría de iRacing (`.ibt`).
-Lee tanto los archivos `.ibt` locales en `Documents/iRacing/telemetry/` como archivos `.ibt`
-subidos por el usuario o un amigo (grabados con `Alt + L` en iRacing).
-
 Extrae:
-1. El bloque `SessionInfo` YAML completo incrustado dentro del `.ibt` (Carro exacto, Pista, Clima y el `CarSetup` real completo con sus unidades exactas).
-2. Telemetría a 60 Hz vuelta a vuelta:
-   - Consumo real de combustible medido por vuelta válida
-   - Mejor tiempo de vuelta y vueltas analizadas
-   - Detección física de Subviraje en curva, Sobreviraje en salida, Bloqueo/ABS excesivo en frenada y Roce de piso (Bottoming) a alta velocidad.
+1. Bloque `SessionInfo` YAML real (Carro, Pista, Clima y `CarSetup` en español o inglés).
+2. Canales a 60 Hz:
+   - Consumo real medido por vuelta válida, mejor vuelta e incidentes
+   - Presiones máximas reales en caliente (`LFpressure`..`RRpressure`) y temperaturas de carcasa (`LFtempCM`..`RRtempCM`)
+   - Bloqueos de rueda sin ABS (`LFspeed`/`LRspeed` vs `Speed`), exceso de ABS (`BrakeABSactive`),
+     subviraje en curva media, sobreviraje en salida y roce de piso/difusor (`CFSRrideHeight`, `LRrideHeight`).
 """
 
 from __future__ import annotations
-import math
 import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 import yaml
 
 try:
@@ -59,7 +56,6 @@ def _extract_session_yaml_from_ibt(ibt_obj: Any) -> Dict[str, Any]:
     except Exception:
         text = raw_bytes.decode("cp1252", errors="replace")
 
-    # Limpiar caracteres no imprimibles igual que pyirsdk
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
     loader = getattr(irsdk, "CustomYamlSafeLoader", yaml.SafeLoader)
     try:
@@ -92,34 +88,64 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
                 break
 
         car_path = str(player_driver.get("CarPath") or "")
-        car_name = str(player_driver.get("CarScreenName") or car_path or "Carro en IBT")
+        car_name = str(player_driver.get("CarScreenName") or car_path or "Vehículo")
         track_name = str(weekend.get("TrackName") or "")
-        track_display = str(weekend.get("TrackDisplayName") or track_name or "Pista en IBT")
+        track_display = str(weekend.get("TrackDisplayName") or track_name or "Circuito")
         setup_name = os.path.basename(str(driver_info.get("DriverSetupName") or "setup.sto"))
 
         var_names = set(ibt.var_headers_names or [])
         total_samples = ibt._disk_header.session_record_count if ibt._disk_header else 0
 
-        speed = ibt.get_all("Speed") if "Speed" in var_names else []  # m/s
+        speed = ibt.get_all("Speed") if "Speed" in var_names else []
         throttle = ibt.get_all("Throttle") if "Throttle" in var_names else []
         brake = ibt.get_all("Brake") if "Brake" in var_names else []
-        steer = ibt.get_all("SteeringWheelAngle") if "SteeringWheelAngle" in var_names else []  # rad
-        yaw_rate = ibt.get_all("YawRate") if "YawRate" in var_names else []  # rad/s
-        lat_accel = ibt.get_all("LatAccel") if "LatAccel" in var_names else []  # m/s^2
+        steer = ibt.get_all("SteeringWheelAngle") if "SteeringWheelAngle" in var_names else []
+        yaw_rate = ibt.get_all("YawRate") if "YawRate" in var_names else []
+        lat_accel = ibt.get_all("LatAccel") if "LatAccel" in var_names else []
         fuel = ibt.get_all("FuelLevel") if "FuelLevel" in var_names else []
         laps = ibt.get_all("Lap") if "Lap" in var_names else []
-        abs_active = ibt.get_all("ABSActive") if "ABSActive" in var_names else []
-        track_temp_series = ibt.get_all("TrackTempCrew") if "TrackTempCrew" in var_names else (ibt.get_all("TrackTemp") if "TrackTemp" in var_names else [])
+
+        abs_key = "BrakeABSactive" if "BrakeABSactive" in var_names else ("ABSActive" if "ABSActive" in var_names else "")
+        abs_active = ibt.get_all(abs_key) if abs_key else []
+
+        lf_spd = ibt.get_all("LFspeed") if "LFspeed" in var_names else []
+        rf_spd = ibt.get_all("RFspeed") if "RFspeed" in var_names else []
+        lr_spd = ibt.get_all("LRspeed") if "LRspeed" in var_names else []
+        rr_spd = ibt.get_all("RRspeed") if "RRspeed" in var_names else []
+
+        track_temp_series = (
+            ibt.get_all("TrackTempCrew")
+            if "TrackTempCrew" in var_names
+            else (ibt.get_all("TrackTemp") if "TrackTemp" in var_names else [])
+        )
         wetness_series = ibt.get_all("TrackWetness") if "TrackWetness" in var_names else []
 
-        # Alturas dinámicas para detectar bottoming (roce con el asfalto)
-        cf_rh = ibt.get_all("CFSRideHeight") if "CFSRideHeight" in var_names else []
-        lf_rh = ibt.get_all("LFrideHeight") if "LFrideHeight" in var_names else []
+        cfs_key = "CFSRrideHeight" if "CFSRrideHeight" in var_names else ("CFSRideHeight" if "CFSRideHeight" in var_names else "")
+        cf_rh = ibt.get_all(cfs_key) if cfs_key else []
+        lr_rh = ibt.get_all("LRrideHeight") if "LRrideHeight" in var_names else []
+        rr_rh = ibt.get_all("RRrideHeight") if "RRrideHeight" in var_names else []
+
+        incidents = ibt.get_all("PlayerCarMyIncidentCount") if "PlayerCarMyIncidentCount" in var_names else []
+        inc_delta = int(incidents[-1] - incidents[0]) if len(incidents) >= 2 else 0
+
+        best_laps = [v for v in (ibt.get_all("LapBestLapTime") if "LapBestLapTime" in var_names else []) if v and v > 20]
+        best_lap_s = round(min(best_laps), 2) if best_laps else 0.0
+
+        # Presiones y temperaturas reales alcanzadas en pista
+        hot_pressures: Dict[str, float] = {}
+        peak_temps: Dict[str, float] = {}
+        for c_short, c_full in (("LF", "LeftFront"), ("RF", "RightFront"), ("LR", "LeftRear"), ("RR", "RightRear")):
+            p_vals = [v for v in (ibt.get_all(f"{c_short}pressure") if f"{c_short}pressure" in var_names else []) if v and v > 90]
+            t_vals = [v for v in (ibt.get_all(f"{c_short}tempCM") if f"{c_short}tempCM" in var_names else []) if v and v > 15]
+            if p_vals:
+                hot_pressures[c_full] = round(max(p_vals), 1)
+            if t_vals:
+                peak_temps[c_full] = round(max(t_vals), 1)
 
         avg_track_temp = round(sum(track_temp_series) / len(track_temp_series), 1) if track_temp_series else 26.0
-        max_wetness = int(max(wetness_series)) if wetness_series else 0
+        max_wetness = int(max(wetness_series)) if wetness_series else 1
 
-        # 1. Consumo real de combustible por vuelta completa
+        # 1. Consumo real de combustible por vuelta
         fuel_per_lap_samples: List[float] = []
         if laps and fuel and len(laps) == len(fuel):
             lap_start_fuel: Dict[int, float] = {}
@@ -131,10 +157,9 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
                     lap_start_fuel[lp] = fl
                 lap_end_fuel[lp] = fl
             sorted_laps = sorted(lap_start_fuel.keys())
-            # Excluir primera y última vuelta parcial
             for lp in sorted_laps[1:-1]:
                 used = lap_start_fuel[lp] - lap_end_fuel[lp]
-                if 0.15 < used < 18.0:
+                if 0.15 < used < 22.0:
                     fuel_per_lap_samples.append(used)
 
         measured_fuel_per_lap = (
@@ -143,10 +168,12 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
             else 0.0
         )
 
-        # 2. Diagnóstico físico de manejo (muestreo rápido cada 3 ticks = 20 Hz)
+        # 2. Diagnóstico físico de manejo (20 Hz)
         step = 3
         heavy_brake_frames = 0
         abs_frames = 0
+        front_lock_frames = 0
+        rear_lock_frames = 0
         understeer_frames = 0
         corner_mid_frames = 0
         exit_oversteer_frames = 0
@@ -156,8 +183,8 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
 
         n = min(len(speed), total_samples)
         for i in range(0, n, step):
-            spd = speed[i] or 0.0  # m/s
-            if spd < 12.0:  # ignorar boxes / velocidad < 43 km/h
+            spd = speed[i] or 0.0
+            if spd < 14.0:
                 continue
 
             brk = brake[i] if i < len(brake) else 0.0
@@ -166,76 +193,116 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
             yr = abs(yaw_rate[i]) if i < len(yaw_rate) else 0.0
             lat = abs(lat_accel[i]) if i < len(lat_accel) else 0.0
 
-            # Frenada fuerte
-            if brk > 0.45:
+            if brk > 0.30:
                 heavy_brake_frames += 1
                 if i < len(abs_active) and abs_active[i]:
                     abs_frames += 1
+                if i < len(lf_spd) and i < len(rf_spd):
+                    if min(lf_spd[i], rf_spd[i]) < spd * 0.72:
+                        front_lock_frames += 1
+                if i < len(lr_spd) and i < len(rr_spd):
+                    if min(lr_spd[i], rr_spd[i]) < spd * 0.72:
+                        rear_lock_frames += 1
 
-            # Vértice / mitad de curva (carga lateral significativa y poco pedal)
             if lat > 7.5 and spd > 18.0 and thr < 0.55 and brk < 0.35:
                 corner_mid_frames += 1
-                # Mucho ángulo de volante (> ~48 deg = 0.84 rad) para baja tasa de rotación = subviraje claro
                 expected_yaw = lat / max(spd, 15.0)
                 if st > 0.72 and yr < expected_yaw * 0.78:
                     understeer_frames += 1
 
-            # Salida de curva acelerando con carga lateral
             if thr > 0.65 and lat > 6.5 and spd > 15.0:
                 corner_exit_frames += 1
                 expected_yaw = lat / max(spd, 15.0)
-                # Pico de guiñada superior a la trayectoria circular o contravolante rápido
                 if yr > expected_yaw * 1.32:
                     exit_oversteer_frames += 1
 
-            # Roce de piso a alta velocidad (> 160 km/h = 44.4 m/s)
-            if spd > 44.4:
+            if spd > 48.0:
                 high_speed_frames += 1
-                rh_m = None
-                if i < len(cf_rh) and cf_rh[i] is not None:
-                    rh_m = cf_rh[i]
-                elif i < len(lf_rh) and lf_rh[i] is not None:
-                    rh_m = lf_rh[i]
-                if rh_m is not None and 0.0 <= rh_m < 0.004:  # < 4 mm del suelo
+                min_rh = 1.0
+                if i < len(cf_rh) and cf_rh[i] is not None and cf_rh[i] >= 0:
+                    min_rh = min(min_rh, cf_rh[i])
+                if i < len(lr_rh) and lr_rh[i] is not None and lr_rh[i] >= 0:
+                    min_rh = min(min_rh, lr_rh[i])
+                if i < len(rr_rh) and rr_rh[i] is not None and rr_rh[i] >= 0:
+                    min_rh = min(min_rh, rr_rh[i])
+                if min_rh < 0.0025:  # < 2.5 mm del asfalto
                     bottoming_hits += 1
 
         detected_symptoms: List[str] = []
         findings_es: List[str] = []
+        total_laps_seen = len(set(lp for lp in laps if lp and lp > 0)) if laps else 0
+
+        if peak_temps and total_laps_seen >= 2:
+            avg_peak_t = sum(peak_temps.values()) / len(peak_temps)
+            avg_hot_p = sum(hot_pressures.values()) / len(hot_pressures) if hot_pressures else 0.0
+            if avg_peak_t < 70.0:
+                findings_es.append(
+                    f"Neumáticos fríos: temperatura máxima de carcasa {avg_peak_t:.1f} °C y presión caliente {avg_hot_p:.1f} kPa "
+                    f"(asfalto a {avg_track_temp:.1f} °C). Conviene subir presiones iniciales para meter calor a la goma."
+                )
+            elif avg_peak_t > 98.0:
+                detected_symptoms.append("tires_overheating")
+                findings_es.append(
+                    f"Sobrecalentamiento de neumáticos: {avg_peak_t:.1f} °C en carcasa. Bajamos presiones iniciales y subimos protección de TC."
+                )
+
+        if rear_lock_frames >= 25:
+            detected_symptoms.append("entry_oversteer")
+            findings_es.append(
+                f"Bloqueo trasero en frenada detectado ({rear_lock_frames * step / 60.0:.1f} s acumulados): "
+                "muy crítico en carros sin ABS porque provoca trompos al frenar; adelantamos el Brake Bias."
+            )
+        elif front_lock_frames >= 30:
+            detected_symptoms.append("brake_lockup")
+            findings_es.append(
+                f"Bloqueo delantero en frenada ({front_lock_frames * step / 60.0:.1f} s acumulados): "
+                "frena con neumáticos calientes o reduce levemente el pico inicial de pedal."
+            )
 
         abs_ratio = (abs_frames / heavy_brake_frames) if heavy_brake_frames > 20 else 0.0
         if abs_ratio > 0.42:
-            detected_symptoms.append("brake_lockup")
+            if "brake_lockup" not in detected_symptoms:
+                detected_symptoms.append("brake_lockup")
             findings_es.append(
-                f"Frenada: El ABS saltó en el {abs_ratio * 100:.0f}% de tus frenadas fuertes (exceso de bloqueo o reparto descompensado)."
+                f"ABS intrusivo en el {abs_ratio * 100:.0f}% de las frenadas fuertes."
             )
 
         us_ratio = (understeer_frames / corner_mid_frames) if corner_mid_frames > 30 else 0.0
         if us_ratio > 0.22:
             detected_symptoms.append("mid_understeer")
             findings_es.append(
-                f"Mitad de curva: Se detectó subviraje en el {us_ratio * 100:.0f}% de los apoyos medios (exceso de volante sin rotación)."
+                f"Subviraje en mitad de curva ({us_ratio * 100:.0f}% de los apoyos medios)."
             )
 
         os_ratio = (exit_oversteer_frames / corner_exit_frames) if corner_exit_frames > 25 else 0.0
         if os_ratio > 0.16:
             detected_symptoms.append("exit_oversteer")
             findings_es.append(
-                f"Salida de curva: Se detectaron latigazos/sobreviraje al acelerar ({os_ratio * 100:.0f}% de las salidas fuertes)."
+                f"Sobreviraje / pérdida de tracción saliendo de curva ({os_ratio * 100:.0f}% de las salidas)."
             )
 
         bot_ratio = (bottoming_hits / high_speed_frames) if high_speed_frames > 40 else 0.0
-        if bot_ratio > 0.08:
+        if bot_ratio > 0.04:
             detected_symptoms.append("kerb_bounce")
             findings_es.append(
-                f"Altura / Piso: El splitter tocó el asfalto (<4 mm) en el {bot_ratio * 100:.0f}% de las zonas de alta velocidad."
+                f"Roce contra el suelo (bottoming < 2.5 mm) a alta velocidad en el {bot_ratio * 100:.1f}% de las rectas."
             )
+
+        if inc_delta > 0:
+            findings_es.append(f"Incidentes registrados en el stint: {inc_delta}x.")
 
         if not findings_es:
             findings_es.append(
-                "Balance limpio y controlado en los canales de frenada, rotación y alturas durante las vueltas grabadas."
+                "Conducción limpia y estable sin bloqueos ni pérdidas de control en las vueltas registradas."
             )
 
-        total_laps_seen = len(set(lp for lp in laps if lp and lp > 0)) if laps else 0
+        # Inyectar presiones calientes reales medidas en el CarSetup para que la UI las muestre
+        if isinstance(car_setup, dict) and hot_pressures:
+            tires_node = car_setup.get("TiresAero") or car_setup.get("Tires") or {}
+            if isinstance(tires_node, dict):
+                for ck, hp in hot_pressures.items():
+                    if isinstance(tires_node.get(ck), dict):
+                        tires_node[ck]["LastHotPressure"] = f"{int(round(hp))} kPa"
 
         return {
             "ok": True,
@@ -248,8 +315,12 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
             "track_temp_c": avg_track_temp,
             "track_wetness": max_wetness,
             "laps_recorded": total_laps_seen,
+            "best_lap_seconds": best_lap_s,
+            "incidents_delta": inc_delta,
             "duration_seconds": round(total_samples / 60.0, 0),
             "measured_fuel_per_lap_liters": measured_fuel_per_lap,
+            "hot_pressures_kpa": hot_pressures,
+            "peak_temps_c": peak_temps,
             "detected_symptoms": detected_symptoms,
             "findings_es": findings_es,
             "car_setup_keys": list(car_setup.keys()) if isinstance(car_setup, dict) else [],

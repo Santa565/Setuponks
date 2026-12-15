@@ -50,7 +50,7 @@ export const App: React.FC = () => {
           const parsed = JSON.parse(ev.data) as AppState;
           setState(parsed);
         } catch {
-          // ignore malformed frame
+          // ignore
         }
       };
       ws.onclose = () => {
@@ -81,12 +81,12 @@ export const App: React.FC = () => {
 
   if (!state || !catalog) {
     return (
-      <div style={{ display: 'grid', placeItems: 'center', height: '100vh', color: '#94a3b8' }}>
+      <div style={{ display: 'grid', placeItems: 'center', height: '100vh', color: '#9ba1ad' }}>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#fff', marginBottom: 6 }}>
-            Iniciando Ingeniero de Pista Setuponks v1.1.0...
+          <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#e6e8ec', marginBottom: 6 }}>
+            Iniciando Setuponks...
           </div>
-          <div style={{ fontSize: '0.85rem' }}>Conectando con motor físico y lector iRacing SDK</div>
+          <div style={{ fontSize: '0.82rem' }}>Conectando con telemetría local</div>
         </div>
       </div>
     );
@@ -176,17 +176,15 @@ export const App: React.FC = () => {
       <header className="topbar">
         <div className="brand-group">
           <div className="brand-logo">
-            <Activity size={20} color="#38bdf8" />
-            <span>
-              SETUP<span className="brand-accent">ONKS</span>
-            </span>
+            <Activity size={18} color="#9ba1ad" />
+            <span>SETUPONKS</span>
           </div>
 
           <div className={`status-pill ${isLive ? 'live' : 'sim'}`}>
             <span className="pulse-dot" />
             {isLive
-              ? 'iRACING SDK EN VIVO'
-              : `ESPERANDO PISTA 3D / SIMULADOR${wsConnected ? '' : ' (Reconectando...)'}`}
+              ? 'CONECTADO A iRACING'
+              : `SIN SESION 3D ACTIVA (SIMULADOR)${wsConnected ? '' : ' - RECONECTANDO'}`}
           </div>
         </div>
 
@@ -197,20 +195,20 @@ export const App: React.FC = () => {
               onClick={() => setShowSimLab(!showSimLab)}
             >
               <FlaskConical size={14} />
-              {showSimLab ? 'Ocultar Simulador' : 'Probar Otro Carro / Clima'}
+              {showSimLab ? 'Ocultar Simulador' : 'Simulador de Pista'}
             </button>
           )}
 
           <button
             className="btn"
-            title="Ver cómo se verá el recuadro compacto encima de iRacing (también puedes pulsar F8)"
+            title="Cambiar a vista compacta flotante (atajo F8)"
             onClick={() => handleToggleSimulatedGameFocus(true)}
           >
-            <Layers size={14} color="#38bdf8" />
-            Vista Overlay (F8)
+            <Layers size={14} color="#9ba1ad" />
+            Modo Compacto (F8)
           </button>
 
-          <div className="segmented" title="Modo de ventana con Alt+Tab">
+          <div className="segmented" title="Comportamiento con Alt+Tab">
             <button
               className={state.window.preference === 'auto' ? 'active' : ''}
               onClick={() => handleWindowPreference('auto')}
@@ -222,7 +220,7 @@ export const App: React.FC = () => {
               className={state.window.preference === 'dashboard' ? 'active' : ''}
               onClick={() => handleWindowPreference('dashboard')}
             >
-              Dashboard
+              Ventana Completa
             </button>
             <button
               className={state.window.preference === 'overlay' ? 'active' : ''}
@@ -239,21 +237,21 @@ export const App: React.FC = () => {
                 title="Minimizar"
                 onClick={() => window.setuponksDesktop?.minimize?.()}
               >
-                ─
+                -
               </button>
               <button
                 className="win-btn"
-                title="Maximizar / Restaurar"
+                title="Maximizar"
                 onClick={() => window.setuponksDesktop?.toggleMaximize?.()}
               >
-                □
+                []
               </button>
               <button
                 className="win-btn close"
-                title="Cerrar Setuponks"
+                title="Cerrar"
                 onClick={() => window.setuponksDesktop?.closeApp?.()}
               >
-                ✕
+                X
               </button>
             </div>
           )}
@@ -271,24 +269,24 @@ export const App: React.FC = () => {
       <section className="hero-grid">
         <div className="card">
           <div className="card-title" style={{ marginBottom: 6 }}>
-            <Compass size={14} color="#38bdf8" />
-            Vehículo y Pista Detectados
+            <Compass size={14} color="#9ba1ad" />
+            Vehículo y Circuito
           </div>
           <div className="session-car-name">{session.car.name}</div>
           <div className="session-track-name">{session.track.name}</div>
           <div className="badge-row">
             <span className="tag highlight">{session.car.category}</span>
-            <span className="tag">{session.is_fixed_setup ? 'Serie Fixed Setup' : 'Serie Open Setup'}</span>
+            <span className="tag">{session.is_fixed_setup ? 'Setup Fijo (Fixed)' : 'Setup Abierto (Open)'}</span>
             <span className="tag mono">{session.track.length_km.toFixed(2)} km</span>
-            <span className="tag mono">Alt: {session.track.altitude_m} m</span>
+            <span className="tag mono">Altitud: {session.track.altitude_m} m</span>
             <span className="tag">Carga: {session.track.downforce_level}</span>
           </div>
         </div>
 
         <div className="card">
           <div className="card-title" style={{ marginBottom: 8 }}>
-            <Thermometer size={14} color="#fb923c" />
-            Condiciones de Pista en Este Momento
+            <Thermometer size={14} color="#9ba1ad" />
+            Condiciones de Pista
           </div>
           <div className="conditions-metrics">
             <div className="metric-box">
@@ -305,7 +303,7 @@ export const App: React.FC = () => {
               <div className="metric-label">
                 <CloudRain size={12} /> Superficie
               </div>
-              <div className="metric-value" style={{ fontSize: '0.95rem', color: session.conditions.track_wetness >= 4 ? '#38bdf8' : '#f1f5f9' }}>
+              <div className="metric-value" style={{ fontSize: '0.95rem', color: session.conditions.track_wetness >= 4 ? '#a3bcd4' : '#e6e8ec' }}>
                 {session.conditions.track_wetness >= 4 ? 'Mojado' : 'Seco'}
               </div>
               <div className="metric-sub">{session.conditions.track_wetness_label}</div>
@@ -324,7 +322,7 @@ export const App: React.FC = () => {
             <div className="metric-box">
               <div className="metric-label">Humedad</div>
               <div className="metric-value">{session.conditions.humidity_pct}%</div>
-              <div className="metric-sub">Apply #{session.setup_update_count}</div>
+              <div className="metric-sub">Rev #{session.setup_update_count}</div>
             </div>
           </div>
         </div>
@@ -332,17 +330,17 @@ export const App: React.FC = () => {
         <div className="card score-card">
           <div>
             <div className="card-title" style={{ marginBottom: 6 }}>
-              Estado de tu Garaje
+              Estado del Garaje
             </div>
-            <div style={{ fontSize: '0.81rem', color: '#94a3b8', lineHeight: 1.35 }}>
+            <div style={{ fontSize: '0.8rem', color: '#9ba1ad', lineHeight: 1.35 }}>
               {plan.matched_count === plan.total_count
-                ? '¡Listo para correr con comodidad!'
-                : `Te faltan mover ${plan.total_count - plan.matched_count} pasos y pulsar Apply.`}
+                ? 'Garaje completo para estas condiciones.'
+                : `Faltan ${plan.total_count - plan.matched_count} ajustes y pulsar Apply.`}
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
             <div className={`score-number ${scoreClass}`}>{plan.comfort_score}%</div>
-            <div className="mono" style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 4 }}>
+            <div className="mono" style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: 4 }}>
               {plan.matched_count}/{plan.total_count} LISTOS
             </div>
           </div>
@@ -353,10 +351,10 @@ export const App: React.FC = () => {
         <section className="alerts-stack">
           {plan.alerts.map((al, idx) => (
             <div className={`alert-banner ${al.severity}`} key={idx}>
-              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+              <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
                 <div style={{ fontWeight: 700, marginBottom: 2 }}>{al.title}</div>
-                <div style={{ opacity: 0.92 }}>{al.detail}</div>
+                <div style={{ opacity: 0.9 }}>{al.detail}</div>
               </div>
             </div>
           ))}
@@ -364,7 +362,7 @@ export const App: React.FC = () => {
       )}
 
       <main className="main-workspace">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <StoAndIbtPanel state={state} onStateChange={setState} />
 
           <GarageChecklist

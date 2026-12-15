@@ -65,7 +65,9 @@ SYMPTOM_CATALOG_ES: Dict[str, Dict[str, str]] = {
     },
 }
 
-WORD_STIFFNESS_SCALE = ["Unhooked", "Soft", "Medium", "Firm", "Stiff"]
+WORD_STIFFNESS_SCALE_EN = ["Unhooked", "Soft", "Medium", "Firm", "Stiff"]
+WORD_STIFFNESS_SCALE_ES = ["Desconectada", "Fina", "Blanda", "Media", "Firme", "Gruesa", "Dura"]
+ARB_PAIR_SCALE = ["1-1", "2-1", "2-2", "3-2", "3-3", "4-3", "4-4", "5-4", "5-5", "6-5", "6-6"]
 
 
 @dataclass
@@ -91,13 +93,17 @@ def find_garage_key(
     candidate_keys: Tuple[str, ...],
     section_hint: Optional[str] = None,
     substring_match: bool = False,
+    exclude_sections: Tuple[str, ...] = ("aerobalancecalc", "calculator"),
 ) -> Tuple[Optional[List[str]], Optional[Any]]:
     matches: List[Tuple[List[str], Any]] = []
     lower_candidates = tuple(k.lower() for k in candidate_keys)
+    excl_low = tuple(e.lower() for e in exclude_sections)
 
     def _walk(node: Any, path: List[str]) -> None:
         if isinstance(node, dict):
             for k, v in node.items():
+                if any(ex in str(k).lower() for ex in excl_low):
+                    continue
                 next_path = path + [str(k)]
                 if isinstance(v, dict):
                     _walk(v, next_path)
@@ -109,11 +115,20 @@ def find_garage_key(
     _walk(tree, [])
     if not matches:
         return None, None
-    if section_hint:
-        hint_low = section_hint.lower()
-        for p, v in matches:
-            if any(hint_low in seg.lower() for seg in p):
-                return p, v
+    # Respetar el orden de prioridad de candidate_keys
+    for cand in lower_candidates:
+        cand_matches = [
+            (p, v) for (p, v) in matches
+            if p[-1].lower() == cand or (substring_match and cand in p[-1].lower())
+        ]
+        if not cand_matches:
+            continue
+        if section_hint:
+            hint_low = section_hint.lower()
+            for p, v in cand_matches:
+                if any(hint_low in seg.lower() for seg in p[:-1]):
+                    return p, v
+        return cand_matches[0]
     return matches[0]
 
 
@@ -166,6 +181,7 @@ def estimate_lap_time_seconds(car: CarProfile, track: TrackProfile, wetness: int
         "Rookie/D": 144.0,
         "GT4": 164.0,
         "GT3": 184.0,
+        "GTE": 192.0,
         "Formula": 180.0,
         "Prototype": 206.0,
         "Dynamic": 168.0,
@@ -262,12 +278,18 @@ class SetupEngineerEngine:
 
         recommended_base_sto = car.baseline_sto_wet if is_wet else car.baseline_sto_dry.get(track.downforce_level, "baseline.sto")
 
-        # 2. Compuesto de neumáticos (solo si existe en el garaje real o en simulador)
+        # 2. Compuesto de neumáticos (soporta iRacing en Español "Seco"/"Mojado" e Inglés "Dry"/"Wet")
         comp_path, comp_curr = find_garage_key(raw_setup, ("TireCompound", "TireType"))
         if not is_fixed and car.has_wet_tire_compound and (comp_path is not None or not is_live_iracing):
-            target_comp = "Wet" if is_wet else "Dry"
             curr_str = str(comp_curr or "Dry")
-            matched = target_comp.lower() in curr_str.lower()
+            curr_low = curr_str.lower()
+            is_spanish_garage = any(w in curr_low for w in ("seco", "mojado", "lluvia", "blando", "duro"))
+            if is_wet:
+                target_comp = "Mojado" if is_spanish_garage else "Wet"
+                matched = any(w in curr_low for w in ("wet", "mojado", "lluvia", "rain"))
+            else:
+                target_comp = "Seco" if is_spanish_garage else "Dry"
+                matched = any(w in curr_low for w in ("dry", "seco", "slick", "hard", "medium", "soft"))
             checklist.append({
                 "id": "tire_compound",
                 "category": "Neumáticos",
@@ -275,12 +297,12 @@ class SetupEngineerEngine:
                 "parameter_es": "Compuesto de Llantas",
                 "current_value": curr_str,
                 "recommended_value": target_comp,
-                "action_es": "✓ Correcto" if matched else f"Cambiar a {target_comp}",
+                "action_es": "Listo" if matched else f"Cambiar a {target_comp}",
                 "mock_apply_value": target_comp,
                 "setup_path": comp_path or ["TiresAero", "TireType", "TireCompound"],
                 "status": "matched" if matched else "adjust",
                 "priority": "critical" if not matched else "ok",
-                "reason_es": "Pista mojada requiere compuesto Wet." if is_wet else "Pista seca requiere compuesto Dry.",
+                "reason_es": "Pista mojada requiere neumático de lluvia." if is_wet else "Pista seca requiere neumático liso (Seco / Dry).",
             })
 
         # 3. Presiones de las 4 llantas (respeta psi / bar / kPa del usuario automáticamente)
@@ -338,13 +360,13 @@ class SetupEngineerEngine:
                 if unit == "psi":
                     curr_disp_num = round(curr_kpa / 6.89476, 1)
                     targ_disp_num = round(p_kpa / 6.89476, 1)
-                    action = "✓ Correcto" if matched else build_numeric_action_label(curr_disp_num, targ_disp_num, " psi", 1)
+                    action = "Listo" if matched else build_numeric_action_label(curr_disp_num, targ_disp_num, " psi", 1)
                 elif unit == "bar":
                     curr_disp_num = round(curr_kpa / 100.0, 2)
                     targ_disp_num = round(p_kpa / 100.0, 2)
-                    action = "✓ Correcto" if matched else build_numeric_action_label(curr_disp_num, targ_disp_num, " bar", 2)
+                    action = "Listo" if matched else build_numeric_action_label(curr_disp_num, targ_disp_num, " bar", 2)
                 else:
-                    action = "✓ Correcto" if matched else build_numeric_action_label(curr_kpa, p_kpa, " kPa", 0)
+                    action = "Listo" if matched else build_numeric_action_label(curr_kpa, p_kpa, " kPa", 0)
 
                 setup_key_name = "ColdPressure" if "ColdPressure" in cdict and "StartingPressure" not in cdict else "StartingPressure"
                 full_setup_path = (cpath + [setup_key_name]) if cpath else ["TiresAero", f"{corner_key}Tire", "StartingPressure"]
@@ -408,7 +430,7 @@ class SetupEngineerEngine:
                 "parameter_es": "Reparto de Frenada (Brake Bias)",
                 "current_value": curr_bb_str,
                 "recommended_value": f"{target_bb:.1f}%",
-                "action_es": "✓ Correcto" if bb_matched else build_numeric_action_label(curr_bb_val, target_bb, "%", 1),
+                "action_es": "Listo" if bb_matched else build_numeric_action_label(curr_bb_val, target_bb, "%", 1),
                 "mock_apply_value": f"{target_bb:.1f}%",
                 "setup_path": bb_path or ["Chassis", "Front", "BrakePressureBias"],
                 "status": "matched" if bb_matched else "adjust",
@@ -416,10 +438,16 @@ class SetupEngineerEngine:
                 "reason_es": "También puedes moverlo directo desde la Blackbox / perilla del volante sin abrir el garaje.",
             })
 
-        # 5. Control de Tracción y ABS (solo si el carro realmente los tiene en garaje o telemetría)
-        tc_path, tc_curr = find_garage_key(raw_setup, ("TcSetting", "TractionControl", "Tc1Setting", "TractionControlGain"))
+        # 5. Control de Tracción y ABS (soporta TractionControlSetting1 "4 (TC-CON)" en español/inglés)
+        tc_path, tc_curr = find_garage_key(
+            raw_setup,
+            ("TractionControlSetting1", "TcSetting", "Tc1Setting", "TractionControl", "TractionControlGain"),
+        )
         live_tc = live_controls.get("dc_tc")
         if car.has_tc and (tc_path is not None or live_tc is not None or not is_live_iracing):
+            raw_tc_str = str(tc_curr or "4")
+            tc_suffix_match = re.search(r"(\s*\([^)]+\))", raw_tc_str)
+            tc_suffix = tc_suffix_match.group(1) if tc_suffix_match else ""
             base_tc = int(round(parse_float_from_unit(get_value_at_path(base_setup, tc_path), 4)))
             tc_delta = 0
             if comfort.balance_style == "safe":
@@ -438,16 +466,16 @@ class SetupEngineerEngine:
             checklist.append({
                 "id": "traction_control",
                 "category": "Frenos y Cabina",
-                "garage_location_es": format_location_es(tc_path, "In-Car Dials / Volante"),
-                "parameter_es": "Control de Tracción (TC)",
-                "current_value": str(curr_tc),
-                "recommended_value": str(target_tc),
-                "action_es": "✓ Correcto" if tc_matched else build_numeric_action_label(curr_tc, target_tc, " clic", 0),
-                "mock_apply_value": str(target_tc),
+                "garage_location_es": format_location_es(tc_path, "InCarDials / Volante"),
+                "parameter_es": "Control de Tracción (TC1)",
+                "current_value": f"{curr_tc}{tc_suffix}",
+                "recommended_value": f"{target_tc}{tc_suffix}",
+                "action_es": "Listo" if tc_matched else build_numeric_action_label(curr_tc, target_tc, " clic", 0),
+                "mock_apply_value": f"{target_tc}{tc_suffix}",
                 "setup_path": tc_path or ["BrakesDriveUnit", "InCarDials", "TcSetting"],
                 "status": "matched" if tc_matched else "adjust",
                 "priority": "medium" if not tc_matched else "ok",
-                "reason_es": "Cuida la tracción trasera al acelerar según calor de pista y tu nivel de seguridad.",
+                "reason_es": "Cuida la tracción trasera al acelerar según temperatura de pista y modo seleccionado.",
             })
 
         abs_path, abs_curr = find_garage_key(raw_setup, ("AbsSetting", "ABS"))
@@ -469,7 +497,7 @@ class SetupEngineerEngine:
                 "parameter_es": "Asistencia ABS",
                 "current_value": str(curr_abs),
                 "recommended_value": str(target_abs),
-                "action_es": "✓ Correcto" if abs_matched else build_numeric_action_label(curr_abs, target_abs, " clic", 0),
+                "action_es": "Listo" if abs_matched else build_numeric_action_label(curr_abs, target_abs, " clic", 0),
                 "mock_apply_value": str(target_abs),
                 "setup_path": abs_path or ["BrakesDriveUnit", "InCarDials", "AbsSetting"],
                 "status": "matched" if abs_matched else "adjust",
@@ -477,11 +505,11 @@ class SetupEngineerEngine:
                 "reason_es": "Evita bloqueos en baches o asfalto húmedo.",
             })
 
-        # 6. Suspensión, Diferencial y Aero (SOLO si existen en el CarSetup real de ese carro)
+        # 6. Suspensión, Diferencial y Aero (prioriza ArbSetting "6-5" sobre ArbBlades "Fina", y soporta español/inglés)
         if not is_fixed:
-            arb_keys = ("ArbBlades", "SwayBar", "ArbSetting", "ARB_Setting", "ArbStiffness", "AntiRollBar")
-            farb_path, farb_curr = find_garage_key(raw_setup, arb_keys, "Front", substring_match=True)
-            rarb_path, rarb_curr = find_garage_key(raw_setup, arb_keys, "Rear", substring_match=True)
+            arb_keys = ("ArbSetting", "ARB_Setting", "SwayBar", "ArbStiffness", "ArbBlades", "AntiRollBar")
+            farb_path, farb_curr = find_garage_key(raw_setup, arb_keys, "Front")
+            rarb_path, rarb_curr = find_garage_key(raw_setup, arb_keys, "Rear")
 
             farb_delta = 0
             rarb_delta = 0
@@ -527,24 +555,37 @@ class SetupEngineerEngine:
             ):
                 if apath is None and is_live_iracing:
                     continue
-                base_raw = str(get_value_at_path(base_setup, apath) or acurr or "3")
-                curr_str = str(acurr if acurr is not None else "3")
+                base_raw = str(get_value_at_path(base_setup, apath) or acurr or "3").strip()
+                curr_str = str(acurr if acurr is not None else "3").strip()
 
-                # ¿Es escala de texto (Soft/Medium/Firm) o numérica?
-                matched_word = next((w for w in WORD_STIFFNESS_SCALE if w.lower() in base_raw.lower()), None)
-                if matched_word:
-                    base_idx = WORD_STIFFNESS_SCALE.index(matched_word)
-                    targ_idx = max(0, min(len(WORD_STIFFNESS_SCALE) - 1, base_idx + max(-2, min(2, adelta))))
-                    target_str = WORD_STIFFNESS_SCALE[targ_idx]
+                pair_match = re.match(r"^(\d+)\s*-\s*(\d+)$", base_raw)
+                matched_en = next((w for w in WORD_STIFFNESS_SCALE_EN if w.lower() in base_raw.lower()), None)
+                matched_es = next((w for w in WORD_STIFFNESS_SCALE_ES if w.lower() in base_raw.lower()), None)
+
+                if pair_match:
+                    norm_base_pair = f"{pair_match.group(1)}-{pair_match.group(2)}"
+                    norm_curr_pair = re.sub(r"\s+", "", curr_str)
+                    base_idx = ARB_PAIR_SCALE.index(norm_base_pair) if norm_base_pair in ARB_PAIR_SCALE else 4
+                    targ_idx = max(0, min(len(ARB_PAIR_SCALE) - 1, base_idx + max(-3, min(3, adelta))))
+                    target_str = ARB_PAIR_SCALE[targ_idx]
+                    is_ok = norm_curr_pair == target_str
+                    action_txt = "Listo" if is_ok else f"Ajustar a {target_str}"
+                elif matched_en or matched_es:
+                    scale = WORD_STIFFNESS_SCALE_EN if matched_en else WORD_STIFFNESS_SCALE_ES
+                    word = matched_en or matched_es
+                    assert word is not None
+                    base_idx = scale.index(word)
+                    targ_idx = max(0, min(len(scale) - 1, base_idx + max(-2, min(2, adelta))))
+                    target_str = scale[targ_idx]
                     is_ok = target_str.lower() in curr_str.lower()
-                    action_txt = "✓ Correcto" if is_ok else f"Cambiar a {target_str}"
+                    action_txt = "Listo" if is_ok else f"Cambiar a {target_str}"
                 else:
                     base_num = int(round(parse_float_from_unit(base_raw, 3)))
                     curr_num = int(round(parse_float_from_unit(curr_str, base_num)))
                     targ_num = max(1, min(8, base_num + max(-2, min(2, adelta))))
                     target_str = str(targ_num)
                     is_ok = curr_num == targ_num
-                    action_txt = "✓ Correcto" if is_ok else build_numeric_action_label(curr_num, targ_num, " punto", 0)
+                    action_txt = "Listo" if is_ok else build_numeric_action_label(curr_num, targ_num, " punto", 0)
 
                 checklist.append({
                     "id": arb_id,
@@ -594,7 +635,7 @@ class SetupEngineerEngine:
                     "parameter_es": "Precarga del Diferencial",
                     "current_value": curr_diff_raw,
                     "recommended_value": target_d_str,
-                    "action_es": "✓ Correcto" if diff_ok else build_numeric_action_label(curr_d, target_d, unit_lbl, 0),
+                    "action_es": "Listo" if diff_ok else build_numeric_action_label(curr_d, target_d, unit_lbl, 0),
                     "mock_apply_value": target_d_str,
                     "setup_path": diff_path or ["Chassis", "Rear", "DiffPreload"],
                     "status": "matched" if diff_ok else "adjust",
@@ -628,12 +669,12 @@ class SetupEngineerEngine:
                     target_val = round(base_val + (delta_mm / 25.4), 2)
                     rrh_ok = abs(curr_val - target_val) <= 0.05
                     target_rrh_str = f"{target_val:.2f} in"
-                    action_rrh = "✓ Correcto" if rrh_ok else build_numeric_action_label(curr_val, target_val, " in", 2)
+                    action_rrh = "Listo" if rrh_ok else build_numeric_action_label(curr_val, target_val, " in", 2)
                 else:
                     target_val = round(base_val + delta_mm, 1)
                     rrh_ok = abs(curr_val - target_val) <= 1.2
                     target_rrh_str = f"{target_val:.1f} mm"
-                    action_rrh = "✓ Correcto" if rrh_ok else build_numeric_action_label(curr_val, target_val, " mm", 1)
+                    action_rrh = "Listo" if rrh_ok else build_numeric_action_label(curr_val, target_val, " mm", 1)
 
                 checklist.append({
                     "id": "rear_ride_height",
@@ -650,62 +691,78 @@ class SetupEngineerEngine:
                     "reason_es": "Calculado sobre la altura real de tu carro: bajar atrás da aplomo; subir atrás da rotación o despeje.",
                 })
 
-            # Alerón trasero (relativo en vivo para respetar rangos reales de cada carro como -2..+10)
+            # Alerón trasero (soporta formato "3.0°" en español, "4 deg" en inglés o entero)
             if car.has_aero:
                 wing_path, wing_curr = find_garage_key(
                     raw_setup,
                     ("RearWingSetting", "WingSetting", "WingAngle", "RearWing", "Wing_Angle"),
+                    "Rear",
                     substring_match=True,
                 )
+                if wing_path is None:
+                    wing_path, wing_curr = find_garage_key(
+                        raw_setup,
+                        ("RearWingSetting", "WingSetting", "WingAngle", "RearWing", "Wing_Angle"),
+                        substring_match=True,
+                    )
                 if wing_path is not None or not is_live_iracing:
                     base_w_raw = str(get_value_at_path(base_setup, wing_path) or wing_curr or "4 deg")
                     curr_w_raw = str(wing_curr or base_w_raw)
-                    has_deg_suffix = "deg" in curr_w_raw.lower()
-                    w_unit = " deg" if has_deg_suffix else ""
+                    has_deg_symbol = "°" in curr_w_raw
+                    has_decimal = "." in curr_w_raw
+                    has_deg_word = "deg" in curr_w_raw.lower()
 
-                    base_w = int(round(parse_float_from_unit(base_w_raw, 4)))
-                    curr_w = int(round(parse_float_from_unit(curr_w_raw, base_w)))
+                    base_w = parse_float_from_unit(base_w_raw, 4.0)
+                    curr_w = parse_float_from_unit(curr_w_raw, base_w)
 
                     if is_live_iracing:
-                        w_delta = 0
+                        w_delta = 0.0
                     else:
-                        df_map = {"ultra_low": -3, "low": -1, "medium": 1, "high": 3}
-                        w_delta = df_map.get(track.downforce_level, 0)
+                        df_map = {"ultra_low": -3.0, "low": -1.0, "medium": 1.0, "high": 3.0}
+                        w_delta = df_map.get(track.downforce_level, 0.0)
 
                     if comfort.balance_style == "safe":
-                        w_delta += 1
+                        w_delta += 1.0
                     elif is_esports and track.downforce_level != "ultra_low":
-                        w_delta -= 2 if track.downforce_level in ("medium", "high") else 1
+                        w_delta -= 2.0 if track.downforce_level in ("medium", "high") else 1.0
+                    elif is_esports and track.downforce_level == "ultra_low":
+                        w_delta -= 1.0
                     if track.altitude_m >= 600:
-                        w_delta += 1
+                        w_delta += 1.0
                     if is_wet:
-                        w_delta += 3
+                        w_delta += 3.0
                     if "slow_straights" in symptoms:
-                        w_delta -= 1
+                        w_delta -= 1.0
                     if "entry_oversteer" in symptoms or "exit_oversteer" in symptoms:
-                        w_delta += 1
+                        w_delta += 1.0
 
-                    target_w = base_w + w_delta if is_live_iracing else max(0, min(12, base_w + w_delta))
-                    wing_ok = curr_w == target_w
-                    target_w_str = f"{target_w}{w_unit}"
+                    target_w = round(base_w + w_delta, 1) if is_live_iracing else max(0.0, min(12.0, round(base_w + w_delta, 1)))
+                    wing_ok = abs(curr_w - target_w) <= 0.35
+
+                    if has_deg_symbol:
+                        target_w_str = f"{target_w:.1f}°" if has_decimal else f"{int(round(target_w))}°"
+                        w_unit_lbl = "°"
+                    elif has_deg_word:
+                        target_w_str = f"{target_w:.1f} deg" if has_decimal else f"{int(round(target_w))} deg"
+                        w_unit_lbl = " deg"
+                    else:
+                        target_w_str = f"{int(round(target_w))}"
+                        w_unit_lbl = " clic"
 
                     checklist.append({
                         "id": "rear_wing",
                         "category": "Aerodinámica y Alturas",
-                        "garage_location_es": format_location_es(wing_path, "TiresAero › AeroSettings"),
+                        "garage_location_es": format_location_es(wing_path, "Chassis › Rear"),
                         "parameter_es": "Alerón Trasero (Rear Wing)",
                         "current_value": curr_w_raw,
                         "recommended_value": target_w_str,
-                        "action_es": "✓ Correcto" if wing_ok else build_numeric_action_label(curr_w, target_w, w_unit or " clic", 0),
+                        "action_es": "Listo" if wing_ok else build_numeric_action_label(curr_w, target_w, w_unit_lbl, 1 if has_decimal else 0),
                         "mock_apply_value": target_w_str,
                         "setup_path": wing_path or ["TiresAero", "AeroSettings", "RearWingSetting"],
                         "status": "matched" if wing_ok else "adjust",
-                        "priority": "high" if abs(curr_w - target_w) >= 2 else ("medium" if not wing_ok else "ok",),
-                        "reason_es": f"Ajustado para pista '{track.downforce_level}', lluvia/viento y confianza en curva rápida.",
+                        "priority": "high" if abs(curr_w - target_w) >= 2.0 else ("medium" if not wing_ok else "ok"),
+                        "reason_es": f"Ajustado para pista '{track.downforce_level}', lluvia/viento y modo seleccionado.",
                     })
-                    # Normalizar prioridad si quedó tupla
-                    if isinstance(checklist[-1]["priority"], tuple):
-                        checklist[-1]["priority"] = checklist[-1]["priority"][0]
 
         # 7. Combustible Inteligente (soporta Litros 'L' y Galones 'gal' automáticamente)
         lap_time_s = estimate_lap_time_seconds(car, track, wetness)
@@ -736,10 +793,10 @@ class SetupEngineerEngine:
                 curr_disp = round(curr_fuel_l / 3.78541, 1)
                 targ_disp = round(rec_start_l / 3.78541, 1)
                 rec_fuel_str = f"{targ_disp:.1f} gal"
-                fuel_action = "✓ Correcto" if fuel_matched else build_numeric_action_label(curr_disp, targ_disp, " gal", 1)
+                fuel_action = "Listo" if fuel_matched else build_numeric_action_label(curr_disp, targ_disp, " gal", 1)
             else:
                 rec_fuel_str = f"{rec_start_l:.1f} L"
-                fuel_action = "✓ Correcto" if fuel_matched else build_numeric_action_label(curr_fuel_l, rec_start_l, " L", 1)
+                fuel_action = "Listo" if fuel_matched else build_numeric_action_label(curr_fuel_l, rec_start_l, " L", 1)
 
             checklist.append({
                 "id": "fuel_level",

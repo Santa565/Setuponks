@@ -218,8 +218,8 @@ manager = AppStateManager()
 
 app = FastAPI(
     title="Setuponks API",
-    description="Ingeniero de Pista Inteligente en Tiempo Real para iRacing",
-    version="1.1.0",
+    description="Ingeniero de Pista en Tiempo Real para iRacing",
+    version="1.2.0",
 )
 
 app.add_middleware(
@@ -236,7 +236,7 @@ def get_health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "service": "setuponks-backend",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "ui_mounted": (FRONTEND_DIST / "index.html").exists(),
     }
 

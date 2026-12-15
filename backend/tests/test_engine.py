@@ -147,6 +147,50 @@ def test_esports_vs_safe_mode_produces_aggressive_trim():
     assert esports_plan["fuel_plan"]["recommended_start_liters"] < safe_plan["fuel_plan"]["recommended_start_liters"]
 
 
+def test_spanish_gte_garage_porsche_911_rsr_lemans_format():
+    """Valida exactamente la estructura real en español del Porsche 911 RSR en Le Mans (Seco, 6-5, 3.0°, 4 (TC-CON))."""
+    engine = SetupEngineerEngine()
+    spanish_setup = {
+        "UpdateCount": 12,
+        "TiresAero": {
+            "TireType": {"TireType": "Seco"},
+            "LeftFront": {"StartingPressure": "169 kPa"},
+            "RightFront": {"StartingPressure": "169 kPa"},
+            "LeftRear": {"StartingPressure": "169 kPa"},
+            "RightRear": {"StartingPressure": "169 kPa"},
+            "AeroBalanceCalc": {"WingSetting": "3.0°", "RearRhAtSpeed": "68 mm"},
+        },
+        "Chassis": {
+            "Front": {"ArbBlades": "Fina", "ArbSetting": "6-5", "FuelLevel": "49.5 L"},
+            "Rear": {"ArbBlades": "Fina", "ArbSetting": "2-2", "WingSetting": "3.0°"},
+            "LeftRear": {"RideHeight": "50.5 mm"},
+            "InCarDials": {"BrakePressureBias": "56.2%", "TractionControlSetting1": "4 (TC-CON)"},
+        },
+        "Drivetrain": {"Differential": {"DiffPreload": "100 Nm"}},
+    }
+    snap = {
+        "source": "iracing_live",
+        "is_fixed_setup": False,
+        "car": {"raw_car_path": "porsche991rsr", "name": "Porsche 911 RSR"},
+        "track": {"track_id": "lemans", "name": "Circuit des 24 Heures du Mans", "length_km": 13.626, "altitude_m": 65},
+        "conditions": {"track_temp_c": 18.9, "wind_speed_kmh": 8.0, "track_wetness": 1},
+        "telemetry": {"tires": {}, "fuel_level_liters": 49.5, "measured_fuel_per_lap_liters": 7.14},
+        "live_controls": {},
+        "raw_car_setup": spanish_setup,
+        "baseline_car_setup": spanish_setup,
+    }
+    plan = engine.generate_plan(snap, DriverComfortProfile(balance_style="esports"))
+    by_id = {i["id"]: i for i in plan["checklist"]}
+    assert by_id["tire_compound"]["status"] == "matched"
+    assert by_id["tire_compound"]["recommended_value"] == "Seco"
+    assert by_id["front_arb"]["recommended_value"] == "5-5"
+    assert by_id["rear_arb"]["recommended_value"] == "3-3"
+    assert by_id["rear_wing"]["setup_path"] == ["Chassis", "Rear", "WingSetting"]
+    assert by_id["rear_wing"]["recommended_value"] == "2.0°"
+    assert by_id["traction_control"]["recommended_value"] == "2 (TC-CON)"
+    assert "abs_setting" not in by_id
+
+
 def test_window_focus_and_restore_default_state():
     r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
     assert r1["window"]["target_view"] == "overlay"

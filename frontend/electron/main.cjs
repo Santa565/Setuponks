@@ -203,8 +203,8 @@ async function createWindow() {
     minWidth: 960,
     minHeight: 640,
     frame: false,
-    backgroundColor: '#090c10',
-    title: 'Setuponks — Ingeniero de Pista iRacing',
+    backgroundColor: '#101215',
+    title: 'Setuponks',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -212,16 +212,15 @@ async function createWindow() {
     },
   });
 
-  // Pantalla de carga instantánea mientras levanta el motor Python
   const splashHtml = `data:text/html;charset=utf-8,${encodeURIComponent(`
     <!doctype html>
     <html>
-      <body style="margin:0;background:#090c10;color:#f1f5f9;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;">
+      <body style="margin:0;background:#101215;color:#e6e8ec;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;">
         <div style="text-align:center;">
-          <div style="font-size:22px;font-weight:800;letter-spacing:0.05em;margin-bottom:8px;">
-            SETUP<span style="color:#38bdf8;">ONKS</span>
+          <div style="font-size:20px;font-weight:700;letter-spacing:0.05em;margin-bottom:8px;">
+            SETUPONKS
           </div>
-          <div style="font-size:13px;color:#94a3b8;">Iniciando motor físico y conector iRacing SDK...</div>
+          <div style="font-size:13px;color:#9ba1ad;">Iniciando servicio local de telemetria...</div>
         </div>
       </body>
     </html>

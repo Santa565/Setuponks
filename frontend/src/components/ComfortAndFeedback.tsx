@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Flame, Sliders, MessageSquareWarning, RotateCcw } from 'lucide-react';
+import { Sliders, MessageSquareWarning, RotateCcw } from 'lucide-react';
 import { AppState, CatalogData } from '../types';
 
 interface Props {
@@ -28,26 +28,18 @@ export const ComfortAndFeedback: React.FC<Props> = ({
 
   return (
     <>
-      {/* Selector Principal Dual: SETUP SEGURO vs SETUP ESPORTS */}
       <div className="card">
         <div className="card-header">
           <div className="card-title">
-            <Sliders size={15} color="#38bdf8" />
-            Tipo de Setup (Elige entre Seguro o Esports)
+            <Sliders size={14} color="#9ba1ad" />
+            Filosofía del Setup
           </div>
-          <span
-            className="tag"
-            style={{
-              color: isEsports ? '#fca5a5' : '#6ee7b7',
-              borderColor: isEsports ? 'rgba(239,68,68,0.4)' : 'rgba(16,185,129,0.4)',
-              background: isEsports ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.12)',
-            }}
-          >
-            {isEsports ? 'MODO ESPORTS' : isSafe ? 'MODO SEGURO' : 'BALANCEADO'}
+          <span className="tag highlight">
+            {isEsports ? 'ESPORTS / AGRESIVO' : isSafe ? 'SEGURO / CONSISTENTE' : 'BALANCEADO'}
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
           <button
             onClick={() =>
               onUpdateComfort({
@@ -57,21 +49,20 @@ export const ComfortAndFeedback: React.FC<Props> = ({
               })
             }
             style={{
-              background: isSafe ? 'rgba(16, 185, 129, 0.14)' : '#090c10',
-              border: isSafe ? '2px solid #10b981' : '1px solid rgba(148,163,184,0.2)',
-              borderRadius: 10,
-              padding: '12px 12px',
+              background: isSafe ? '#17231c' : '#101215',
+              border: isSafe ? '1px solid #4e8a64' : '1px solid #262b33',
+              borderRadius: 6,
+              padding: '11px 12px',
               textAlign: 'left',
               cursor: 'pointer',
-              color: '#f1f5f9',
+              color: '#e6e8ec',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: '0.9rem', color: isSafe ? '#34d399' : '#e2e8f0', marginBottom: 4 }}>
-              <ShieldCheck size={18} color="#10b981" />
+            <div style={{ fontWeight: 700, fontSize: '0.86rem', color: isSafe ? '#9ec4ac' : '#e6e8ec', marginBottom: 4 }}>
               SETUP SEGURO
             </div>
-            <div style={{ fontSize: '0.73rem', color: '#94a3b8', lineHeight: 1.35 }}>
-              Cola plantada, frenada recta sin trompos y margen seguro de gasolina. Ideal para consistencia.
+            <div style={{ fontSize: '0.73rem', color: '#9ba1ad', lineHeight: 1.35 }}>
+              Eje trasero plantado, frenada estable sin bloqueos y margen extra de combustible.
             </div>
           </button>
 
@@ -84,21 +75,20 @@ export const ComfortAndFeedback: React.FC<Props> = ({
               })
             }
             style={{
-              background: isEsports ? 'rgba(239, 68, 68, 0.14)' : '#090c10',
-              border: isEsports ? '2px solid #ef4444' : '1px solid rgba(148,163,184,0.2)',
-              borderRadius: 10,
-              padding: '12px 12px',
+              background: isEsports ? '#251717' : '#101215',
+              border: isEsports ? '1px solid #b0463f' : '1px solid #262b33',
+              borderRadius: 6,
+              padding: '11px 12px',
               textAlign: 'left',
               cursor: 'pointer',
-              color: '#f1f5f9',
+              color: '#e6e8ec',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: '0.9rem', color: isEsports ? '#f87171' : '#e2e8f0', marginBottom: 4 }}>
-              <Flame size={18} color="#ef4444" />
+            <div style={{ fontWeight: 700, fontSize: '0.86rem', color: isEsports ? '#d99c98' : '#e6e8ec', marginBottom: 4 }}>
               SETUP ESPORTS
             </div>
-            <div style={{ fontSize: '0.73rem', color: '#94a3b8', lineHeight: 1.35 }}>
-              Agresivo: rotación rápida, rake alto, menos alerón/TC, diferencial libre, freno atrás y mínimo peso.
+            <div style={{ fontSize: '0.73rem', color: '#9ba1ad', lineHeight: 1.35 }}>
+              Agresivo: rotación rápida, rake alto, menos alerón y TC, diferencial libre y mínimo peso.
             </div>
           </button>
         </div>
@@ -115,20 +105,20 @@ export const ComfortAndFeedback: React.FC<Props> = ({
               })
             }
           >
-            O usar punto intermedio: Balanceado / Neutro
+            Punto intermedio: Balanceado / Neutro
           </button>
         </div>
 
         <div className="control-group">
           <div className="control-label">
-            <span>Ajuste fino: Pianos y baches</span>
+            <span>Pianos y baches</span>
           </div>
           <div className="choice-grid-3">
             <button
               className={`choice-btn ${comfort.kerb_absorption === 'soft' ? 'selected' : ''}`}
               onClick={() => onUpdateComfort({ kerb_absorption: 'soft' })}
             >
-              Suave (Traga pianos)
+              Suave
             </button>
             <button
               className={`choice-btn ${comfort.kerb_absorption === 'normal' ? 'selected' : ''}`}
@@ -140,21 +130,21 @@ export const ComfortAndFeedback: React.FC<Props> = ({
               className={`choice-btn ${comfort.kerb_absorption === 'stiff' ? 'selected' : ''}`}
               onClick={() => onUpdateComfort({ kerb_absorption: 'stiff' })}
             >
-              Rígido / Directo
+              Rígido
             </button>
           </div>
         </div>
 
         <div className="control-group">
           <div className="control-label">
-            <span>Ajuste fino: Frenada</span>
+            <span>Comportamiento en frenada</span>
           </div>
           <div className="choice-grid-3">
             <button
               className={`choice-btn ${comfort.brake_stability === 'high_stability' ? 'selected' : ''}`}
               onClick={() => onUpdateComfort({ brake_stability: 'high_stability' })}
             >
-              Recto / Anti-Trompo
+              Estable / Recto
             </button>
             <button
               className={`choice-btn ${comfort.brake_stability === 'normal' ? 'selected' : ''}`}
@@ -173,8 +163,8 @@ export const ComfortAndFeedback: React.FC<Props> = ({
 
         <div className="control-group" style={{ marginBottom: 0 }}>
           <div className="control-label">
-            <span>Formato de sesión y duración</span>
-            <span className="mono" style={{ color: '#38bdf8' }}>
+            <span>Formato de sesión</span>
+            <span className="mono" style={{ color: '#e6e8ec' }}>
               {comfort.session_goal === 'qualy' ? 'Qualy' : `${comfort.race_minutes} min`}
             </span>
           </div>
@@ -189,7 +179,7 @@ export const ComfortAndFeedback: React.FC<Props> = ({
               className={`choice-btn ${comfort.session_goal === 'sprint' ? 'selected' : ''}`}
               onClick={() => onUpdateComfort({ session_goal: 'sprint', race_minutes: 25 })}
             >
-              Carrera Sprint
+              Sprint
             </button>
             <button
               className={`choice-btn ${comfort.session_goal === 'endurance' ? 'selected' : ''}`}
@@ -210,7 +200,7 @@ export const ComfortAndFeedback: React.FC<Props> = ({
                   {mins}m
                 </button>
               ))}
-              <label style={{ fontSize: '0.75rem', color: '#94a3b8', marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+              <label style={{ fontSize: '0.75rem', color: '#9ba1ad', marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={comfort.formation_lap}
@@ -223,12 +213,11 @@ export const ComfortAndFeedback: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Traductor Interactivo de Sensaciones */}
       <div className="card">
         <div className="card-header">
           <div className="card-title">
-            <MessageSquareWarning size={15} color="#f59e0b" />
-            ¿Qué sientes en pista? (Ajuste por Sensaciones)
+            <MessageSquareWarning size={14} color="#9ba1ad" />
+            Corrección por Sensaciones en Pista
           </div>
           {comfort.active_symptoms.length > 0 && (
             <button
@@ -240,8 +229,8 @@ export const ComfortAndFeedback: React.FC<Props> = ({
             </button>
           )}
         </div>
-        <p style={{ fontSize: '0.76rem', color: '#94a3b8', marginBottom: 10 }}>
-          Marca lo que sientes tras dar 2-3 vueltas; el ingeniero corregirá barras, frenos, alerón o presiones al instante:
+        <p style={{ fontSize: '0.75rem', color: '#9ba1ad', marginBottom: 10 }}>
+          Selecciona cualquier síntoma que notes al manejar para recalcular barras, frenos, alerón o presiones:
         </p>
         <div className="symptoms-grid">
           {symptomsCatalog.map((sym) => {
