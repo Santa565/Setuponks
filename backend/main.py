@@ -42,10 +42,21 @@ def _resolve_data_file() -> Path:
 
 
 def _resolve_frontend_dist() -> Path:
+    candidates = []
     env_dir = os.environ.get("SETUPONKS_STATIC_DIR")
-    if env_dir and Path(env_dir).exists():
-        return Path(env_dir)
-    return Path(__file__).parent.parent / "frontend" / "dist"
+    if env_dir:
+        candidates.append(Path(env_dir))
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        # Estructura en Electron empaquetado: resources/backend/setuponks-backend.exe -> resources/web
+        candidates.append(exe_dir.parent / "web")
+        candidates.append(exe_dir / "web")
+    candidates.append(Path(__file__).resolve().parent.parent / "frontend" / "dist")
+
+    for c in candidates:
+        if (c / "index.html").exists():
+            return c
+    return candidates[-1]
 
 
 DATA_FILE = _resolve_data_file()
@@ -171,8 +182,13 @@ app.add_middleware(
 
 
 @app.get("/api/health")
-def get_health() -> Dict[str, str]:
-    return {"status": "ok", "service": "setuponks-backend"}
+def get_health() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "service": "setuponks-backend",
+        "version": "1.0.1",
+        "ui_mounted": (FRONTEND_DIST / "index.html").exists(),
+    }
 
 
 @app.get("/api/catalog")

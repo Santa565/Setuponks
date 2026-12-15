@@ -27,13 +27,28 @@ if (!gotTheLock) {
 function checkBackendHealth() {
   return new Promise((resolve) => {
     const req = http.get('http://127.0.0.1:8765/api/health', { timeout: 800 }, (res) => {
-      resolve(res.statusCode === 200);
-      res.resume();
+      if (res.statusCode !== 200) {
+        res.resume();
+        resolve({ ok: false, uiMounted: false });
+        return;
+      }
+      let raw = '';
+      res.on('data', (chunk) => {
+        raw += chunk;
+      });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(raw);
+          resolve({ ok: true, uiMounted: Boolean(parsed.ui_mounted) });
+        } catch {
+          resolve({ ok: true, uiMounted: false });
+        }
+      });
     });
-    req.on('error', () => resolve(false));
+    req.on('error', () => resolve({ ok: false, uiMounted: false }));
     req.on('timeout', () => {
       req.destroy();
-      resolve(false);
+      resolve({ ok: false, uiMounted: false });
     });
   });
 }
@@ -42,19 +57,33 @@ async function waitForBackendReady(maxWaitMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < maxWaitMs) {
     // eslint-disable-next-line no-await-in-loop
-    const ok = await checkBackendHealth();
-    if (ok) return true;
+    const status = await checkBackendHealth();
+    if (status.ok) return status;
     // eslint-disable-next-line no-await-in-loop
     await new Promise((r) => setTimeout(r, 220));
   }
-  return false;
+  return { ok: false, uiMounted: false };
 }
 
 async function ensureBackendRunning() {
-  const alreadyUp = await checkBackendHealth();
-  if (alreadyUp) return;
+  const initial = await checkBackendHealth();
+  if (initial.ok) {
+    // Si quedó un proceso viejo de v1.0.0 sin UI montada cuando estamos en .exe empaquetado, reiniciarlo
+    if (app.isPackaged && !initial.uiMounted && process.platform === 'win32') {
+      try {
+        execSync('taskkill /IM setuponks-backend.exe /T /F', { stdio: 'ignore', windowsHide: true });
+        await new Promise((r) => setTimeout(r, 400));
+      } catch {
+        // ignore
+      }
+    } else {
+      return initial;
+    }
+  }
 
-  const staticDist = path.join(__dirname, '..', 'dist');
+  const staticDist = app.isPackaged
+    ? path.join(process.resourcesPath, 'web')
+    : path.join(__dirname, '..', 'dist');
   const env = { ...process.env, SETUPONKS_STATIC_DIR: staticDist };
 
   if (app.isPackaged) {
@@ -80,7 +109,7 @@ async function ensureBackendRunning() {
     }
   }
 
-  await waitForBackendReady(15000);
+  return waitForBackendReady(15000);
 }
 
 function stopBackendProcess() {
@@ -194,15 +223,18 @@ async function createWindow() {
   `)}`;
   mainWindow.loadURL(splashHtml);
 
-  await ensureBackendRunning();
+  const health = await ensureBackendRunning();
 
   const devUrl = process.env.SETUPONKS_DEV_URL || 'http://localhost:5173';
-  const prodIndex = path.join(__dirname, '..', 'dist', 'index.html');
+  const prodWebIndex = app.isPackaged
+    ? path.join(process.resourcesPath, 'web', 'index.html')
+    : path.join(__dirname, '..', 'dist', 'index.html');
 
-  if (app.isPackaged || process.env.SETUPONKS_PROD || fs.existsSync(prodIndex)) {
-    // Si estamos en modo desarrollo explícito con Vite activo, usar devUrl; si es producción/.exe usar backend local
-    if (!app.isPackaged && !process.env.SETUPONKS_PROD) {
-      mainWindow.loadURL(devUrl);
+  if (app.isPackaged || process.env.SETUPONKS_PROD) {
+    if (health && health.uiMounted) {
+      mainWindow.loadURL('http://127.0.0.1:8765');
+    } else if (fs.existsSync(prodWebIndex)) {
+      mainWindow.loadFile(prodWebIndex);
     } else {
       mainWindow.loadURL('http://127.0.0.1:8765');
     }
