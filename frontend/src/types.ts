@@ -1,0 +1,161 @@
+export interface ChecklistItem {
+  id: string;
+  category: string;
+  parameter_es: string;
+  current_value: string;
+  recommended_value: string;
+  mock_apply_value: string;
+  setup_path: string[];
+  status: 'matched' | 'adjust';
+  priority: 'critical' | 'high' | 'medium' | 'ok';
+  reason_es: string;
+}
+
+export interface WeatherAlert {
+  severity: 'rain' | 'hot' | 'cold' | 'wind' | 'altitude' | 'fixed';
+  title: string;
+  detail: string;
+}
+
+export interface FuelPlan {
+  estimated_lap_time_s: number;
+  fuel_per_lap_liters: number;
+  estimated_laps: number;
+  total_fuel_needed_liters: number;
+  recommended_start_liters: number;
+  tank_capacity_liters: number;
+  needs_pit_stop: boolean;
+}
+
+export interface TireTargets {
+  min_cold_kpa: number;
+  target_hot_min_kpa: number;
+  target_hot_max_kpa: number;
+  target_hot_min_psi: number;
+  target_hot_max_psi: number;
+}
+
+export interface TireCornerTelemetry {
+  cold_kpa: number;
+  last_hot_kpa: number;
+  temps_omi_c: number[];
+  raw_starting: string;
+}
+
+export interface AppState {
+  session: {
+    source: 'iracing_live' | 'simulator';
+    connected: boolean;
+    force_mock: boolean;
+    in_garage: boolean;
+    is_fixed_setup: boolean;
+    loaded_setup_name: string;
+    setup_update_count: number;
+    car: {
+      car_id: string;
+      raw_car_path: string;
+      name: string;
+      category: string;
+      layout: string;
+      has_aero: boolean;
+      has_abs: boolean;
+      has_tc: boolean;
+      has_wet_tire_compound: boolean;
+      quirks_es: string[];
+      local_sto_files: string[];
+    };
+    track: {
+      track_id: string;
+      name: string;
+      length_km: number;
+      altitude_m: number;
+      downforce_level: string;
+      kerb_severity: string;
+      bumpiness: string;
+      braking_severity: string;
+      loaded_side: string;
+      notes_es: string;
+    };
+    conditions: {
+      track_temp_c: number;
+      air_temp_c: number;
+      wind_speed_kmh: number;
+      wind_dir_deg: number;
+      humidity_pct: number;
+      track_wetness: number;
+      track_wetness_label: string;
+      precipitation_pct: number;
+    };
+    telemetry: {
+      fuel_level_liters: number;
+      measured_fuel_per_lap_liters: number;
+      tires: Record<'LeftFront' | 'RightFront' | 'LeftRear' | 'RightRear', TireCornerTelemetry>;
+    };
+  };
+  comfort: {
+    balance_style: 'safe' | 'balanced' | 'agile';
+    kerb_absorption: 'soft' | 'normal' | 'stiff';
+    brake_stability: 'high_stability' | 'normal' | 'trail_rotation';
+    session_goal: 'qualy' | 'sprint' | 'endurance';
+    race_minutes: number;
+    formation_lap: boolean;
+    active_symptoms: string[];
+  };
+  plan: {
+    recommended_base_sto: string;
+    comfort_score: number;
+    matched_count: number;
+    total_count: number;
+    alerts: WeatherAlert[];
+    fuel_plan: FuelPlan;
+    tire_targets: TireTargets;
+    checklist: ChecklistItem[];
+    driver_tips_es: string[];
+  };
+  window: {
+    preference: 'auto' | 'dashboard' | 'overlay';
+    foreground_process: string;
+    real_iracing_focused: boolean;
+    simulated_iracing_focus: boolean;
+    iracing_focused: boolean;
+    target_view: 'dashboard' | 'overlay';
+  };
+  note: string;
+}
+
+export interface CatalogData {
+  cars: Array<{
+    car_id: string;
+    name: string;
+    category: string;
+    has_aero: boolean;
+    has_abs: boolean;
+    has_tc: boolean;
+  }>;
+  tracks: Array<{
+    track_id: string;
+    name: string;
+    length_km: number;
+    downforce_level: string;
+    altitude_m: number;
+  }>;
+  symptoms: Array<{
+    id: string;
+    label: string;
+    phase: string;
+    description: string;
+  }>;
+}
+
+declare global {
+  interface Window {
+    setuponksDesktop?: {
+      isElectron: boolean;
+      setOverlayMode: (isOverlay: boolean) => void;
+      notifyOverlayClick: () => void;
+      minimize?: () => void;
+      toggleMaximize?: () => void;
+      closeApp?: () => void;
+    };
+  }
+}

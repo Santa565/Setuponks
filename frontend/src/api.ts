@@ -1,0 +1,55 @@
+import { AppState, CatalogData } from './types';
+
+const isLocalhost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:');
+
+export const API_BASE = isLocalhost ? 'http://127.0.0.1:8765' : '';
+export const WS_URL = isLocalhost
+  ? 'ws://127.0.0.1:8765/ws'
+  : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
+
+async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(`Error HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function fetchCatalog(): Promise<CatalogData> {
+  const res = await fetch(`${API_BASE}/api/catalog`);
+  return res.json() as Promise<CatalogData>;
+}
+
+export async function fetchInitialState(): Promise<AppState> {
+  const res = await fetch(`${API_BASE}/api/state`);
+  return res.json() as Promise<AppState>;
+}
+
+export function updateComfort(patch: Record<string, unknown>): Promise<AppState> {
+  return postJson<AppState>('/api/comfort', patch);
+}
+
+export function updateMockScenario(patch: Record<string, unknown>): Promise<AppState> {
+  return postJson<AppState>('/api/mock', patch);
+}
+
+export function applyInMockGarage(itemId: string = 'all'): Promise<AppState> {
+  return postJson<AppState>('/api/mock/apply', { item_id: itemId });
+}
+
+export function updateWindowMode(patch: {
+  preference?: 'auto' | 'dashboard' | 'overlay';
+  simulated_iracing_focus?: boolean;
+}): Promise<AppState> {
+  return postJson<AppState>('/api/window-mode', patch);
+}
+
+export function saveCarTrackNote(car_id: string, track_id: string, note: string): Promise<{ ok: boolean; note: string }> {
+  return postJson<{ ok: boolean; note: string }>('/api/notes', { car_id, track_id, note });
+}
