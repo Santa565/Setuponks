@@ -13,6 +13,7 @@ import {
 import {
   WS_URL,
   applyInMockGarage,
+  checkUpdates,
   fetchCatalog,
   fetchInitialState,
   reanchorGarageBaseline,
@@ -28,17 +29,21 @@ import { OverlayView } from './components/OverlayView';
 import { SimulatorDrawer } from './components/SimulatorDrawer';
 import { StoAndIbtPanel } from './components/StoAndIbtPanel';
 import { TelemetryAndNotes } from './components/TelemetryAndNotes';
+import { UpdateBanner } from './components/UpdateBanner';
+import { WelcomeModal } from './components/WelcomeModal';
 import { AppState, CatalogData } from './types';
 
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null);
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
   const [showSimLab, setShowSimLab] = useState<boolean>(false);
+  const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
 
   useEffect(() => {
     fetchCatalog().then(setCatalog).catch(console.error);
     fetchInitialState().then(setState).catch(console.error);
+    checkUpdates(false).catch(() => {});
 
     let ws: WebSocket | null = null;
     let retryTimer: number | undefined;
@@ -172,14 +177,27 @@ export const App: React.FC = () => {
       ? 'score-mid'
       : 'score-low';
 
+  const needsOnboarding = !state.driver_profile?.accepted_terms || !state.driver_profile?.name;
+
   return (
     <div className="dashboard-shell">
+      {(needsOnboarding || showProfileModal) && (
+        <WelcomeModal
+          profile={state.driver_profile}
+          isFirstTime={needsOnboarding}
+          onClose={(updated) => {
+            if (updated) setState(updated);
+            setShowProfileModal(false);
+          }}
+        />
+      )}
+
       <header className="topbar">
         <div className="brand-group">
           <div className="brand-logo">
             <Activity size={18} color="#9ba1ad" />
             <span>SETUPONKS</span>
-            <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>v1.2.2</span>
+            <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>v1.3.0</span>
           </div>
 
           <div className={`status-pill ${isLive ? 'live' : 'sim'}`}>
@@ -188,6 +206,16 @@ export const App: React.FC = () => {
               ? 'CONECTADO A iRACING'
               : `SIN SESION 3D ACTIVA (SIMULADOR)${wsConnected ? '' : ' - RECONECTANDO'}`}
           </div>
+
+          {state.driver_profile?.name && (
+            <button
+              className="btn btn-sm"
+              title="Editar perfil de piloto, correo o leer Términos y Copyright"
+              onClick={() => setShowProfileModal(true)}
+            >
+              Piloto: {state.driver_profile.name}
+            </button>
+          )}
         </div>
 
         <div className="topbar-controls">
@@ -259,6 +287,8 @@ export const App: React.FC = () => {
           )}
         </div>
       </header>
+
+      <UpdateBanner updateInfo={state.update_info} />
 
       <ModeSelectorBar comfort={state.comfort} onUpdateComfort={handleUpdateComfort} />
 

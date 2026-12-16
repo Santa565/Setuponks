@@ -12,6 +12,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -30,7 +31,11 @@ from iracing_connector import IRacingConnector
 from knowledge_base import CAR_PROFILES, TRACK_PROFILES
 from setup_engine import DriverComfortProfile, SetupEngineerEngine, SYMPTOM_CATALOG_ES
 from sto_manager import StoVaultManager
+from updater import ReleaseUpdater
 from window_watcher import WindowFocusWatcher
+
+APP_VERSION = "1.3.0"
+TERMS_VERSION = "1.0"
 
 
 def _resolve_data_file() -> Path:
@@ -117,13 +122,29 @@ class LocalIbtPayload(BaseModel):
     apply_to_setup: bool = True
 
 
+class DriverProfilePayload(BaseModel):
+    name: str
+    email: Optional[str] = ""
+    accepted_terms: bool = True
+    newsletter_opt_in: bool = True
+
+
 class AppStateManager:
     def __init__(self) -> None:
         self.connector = IRacingConnector()
         self.engine = SetupEngineerEngine()
         self.watcher = WindowFocusWatcher()
         self.sto_vault = StoVaultManager()
+        self.updater = ReleaseUpdater(APP_VERSION)
         self.comfort = DriverComfortProfile()
+        self.driver_profile: Dict[str, Any] = {
+            "name": "",
+            "email": "",
+            "accepted_terms": False,
+            "accepted_terms_version": "",
+            "newsletter_opt_in": True,
+            "registered_at": "",
+        }
         self.notes: Dict[str, str] = {}
         self.last_ibt_report: Optional[Dict[str, Any]] = None
         self._load_persisted()
@@ -139,6 +160,8 @@ class AppStateManager:
                     setattr(self.comfort, k, c[k])
             if "auto_inject_sto" in raw:
                 self.sto_vault.auto_inject_enabled = bool(raw["auto_inject_sto"])
+            if isinstance(raw.get("driver_profile"), dict):
+                self.driver_profile.update(raw["driver_profile"])
             self.notes = dict(raw.get("notes") or {})
         except Exception:
             pass
@@ -155,6 +178,7 @@ class AppStateManager:
                     "formation_lap": self.comfort.formation_lap,
                 },
                 "auto_inject_sto": self.sto_vault.auto_inject_enabled,
+                "driver_profile": self.driver_profile,
                 "notes": self.notes,
             }
             DATA_FILE.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -203,6 +227,8 @@ class AppStateManager:
         return {
             "session": clean_session,
             "comfort": self.comfort.to_dict(),
+            "driver_profile": self.driver_profile,
+            "update_info": self.updater._cached_info,
             "plan": plan,
             "window": win,
             "sto_status": sto_status,
@@ -219,7 +245,7 @@ manager = AppStateManager()
 app = FastAPI(
     title="Setuponks API",
     description="Ingeniero de Pista en Tiempo Real para iRacing",
-    version="1.2.2",
+    version=APP_VERSION,
 )
 
 app.add_middleware(
@@ -236,9 +262,33 @@ def get_health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "service": "setuponks-backend",
-        "version": "1.2.2",
+        "version": APP_VERSION,
         "ui_mounted": (FRONTEND_DIST / "index.html").exists(),
     }
+
+
+@app.post("/api/profile")
+def update_driver_profile(payload: DriverProfilePayload) -> Dict[str, Any]:
+    manager.driver_profile = {
+        "name": payload.name.strip()[:60],
+        "email": (payload.email or "").strip()[:120],
+        "accepted_terms": bool(payload.accepted_terms),
+        "accepted_terms_version": TERMS_VERSION if payload.accepted_terms else "",
+        "newsletter_opt_in": bool(payload.newsletter_opt_in),
+        "registered_at": manager.driver_profile.get("registered_at") or datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+    manager.save_persisted()
+    return manager.build_full_payload()
+
+
+@app.get("/api/updates/check")
+def check_updates(force: bool = Query(False)) -> Dict[str, Any]:
+    return manager.updater.check_for_updates(force=force)
+
+
+@app.post("/api/updates/download")
+def download_update(launch: bool = Query(True)) -> Dict[str, Any]:
+    return manager.updater.download_and_launch_update(launch_installer=launch)
 
 
 @app.get("/api/catalog")

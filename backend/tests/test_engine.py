@@ -231,6 +231,25 @@ def test_porsche_992_cup_nurburgring_combined_spanish_names():
     assert "CHASIS" in by_id["rear_wing"]["garage_location_es"]
 
 
+def test_driver_profile_registration_and_semver_updater():
+    from updater import is_newer_version
+    assert is_newer_version("v1.3.1", "1.3.0") is True
+    assert is_newer_version("v2.0.0", "1.3.0") is True
+    assert is_newer_version("v1.3.0", "1.3.0") is False
+    assert is_newer_version("v1.2.2", "1.3.0") is False
+
+    res = client.post("/api/profile", json={
+        "name": "Santy",
+        "email": "santy@ejemplo.com",
+        "accepted_terms": True,
+        "newsletter_opt_in": True,
+    })
+    assert res.status_code == 200
+    prof = res.json()["driver_profile"]
+    assert prof["name"] == "Santy"
+    assert prof["accepted_terms"] is True
+
+
 def test_window_focus_and_restore_default_state():
     r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
     assert r1["window"]["target_view"] == "overlay"

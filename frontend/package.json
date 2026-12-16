@@ -2,7 +2,7 @@
   "name": "setuponks",
   "productName": "Setuponks",
   "private": true,
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "Setuponks — Ingeniero de Pista Inteligente y Asistente de Setups en Vivo para iRacing",
   "author": "Santa565",
   "main": "electron/main.cjs",
@@ -49,8 +49,10 @@
       "signAndEditExecutable": false
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "license": "build/license_es.txt",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "artifactName": "Setuponks-Instalador-v${version}.exe"

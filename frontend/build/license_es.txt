@@ -1,0 +1,31 @@
+﻿ACUERDO DE LICENCIA, COPYRIGHT Y TRATAMIENTO DE DATOS DE SETUPONKS
+
+Última actualización: Diciembre de 2026
+Titular / Autor: Santa565 (Proyecto Setuponks)
+
+1. PROPIEDAD INTELECTUAL Y COPYRIGHT
+Setuponks, incluyendo su código fuente, motor de cálculo físico, interfaz visual, textos y ejecutables ("el Software"), está protegido por derechos de autor (Copyright © 2026 Santa565). Se concede al usuario una licencia personal, gratuita, no exclusiva y no transferible para utilizar el Software con fines de simulación. Queda prohibida su venta, reempaquetado comercial o distribución como producto propio sin autorización previa del autor.
+
+"iRacing" y los nombres de vehículos y circuitos pertenecen a iRacing.com Motorsport Simulations, Inc. Setuponks es una herramienta independiente de terceros y no está afiliada, patrocinada ni avalada oficialmente por iRacing.
+
+2. LECTURAS LOCALES EN TIEMPO REAL EN TU COMPUTADORA
+Para funcionar como asistente de pista en tiempo real, el Software realiza exclusivamente las siguientes lecturas en modo de solo lectura dentro de tu propio equipo:
+a) Memoria compartida del iRacing SDK: lee el vehículo, circuito, condiciones climáticas, telemetría de conducción y configuración del garaje (`CarSetup`) únicamente mientras iRacing está ejecutándose.
+b) Foco de ventana activa (Windows API): consulta únicamente el nombre del proceso en primer plano (`iRacingSim64DX11.exe`) para alternar automáticamente entre la ventana completa (`Alt + Tab`) y el modo compacto sobre el simulador. No registra pulsaciones de teclado, capturas de pantalla ni actividad de otros programas.
+c) Carpeta de usuario de iRacing (`Documentos\iRacing\setups` y `Documentos\iRacing\telemetry`): lee archivos `.sto` / `.ibt` y escribe copias de tus propios setups únicamente dentro de la subcarpeta `!_Setuponks` cuando la opción está activada o cuando tú lo solicitas.
+
+El Software NO recopila contraseñas, historial de navegación, documentos personales ni información sensible fuera del ámbito de iRacing.
+
+3. TRATAMIENTO DE DATOS PERSONALES (NOMBRE Y CORREO ELECTRÓNICO)
+Al iniciar el Software se te invita de forma voluntaria a ingresar tu nombre o apodo de piloto y, opcionalmente, tu correo electrónico:
+- Finalidad: personalizar tu experiencia dentro de la aplicación y facilitar avisos sobre nuevas versiones o mejoras de Setuponks.
+- Almacenamiento: tus preferencias, nombre y correo se guardan localmente en tu equipo (`%APPDATA%\Setuponks\user_data.json`).
+- Derechos del titular: puedes modificar o eliminar tu nombre y correo en cualquier momento desde tu perfil dentro de la aplicación o borrando dicho archivo local.
+
+4. VERIFICACIÓN DE ACTUALIZACIONES
+El Software consulta periódicamente la API pública de lanzamientos de GitHub (`api.github.com/repos/Santa565/Setuponks/releases/latest`) únicamente para comprobar si existe una versión más reciente disponible y ofrecerte su descarga directa.
+
+5. EXENCIÓN DE GARANTÍA
+El Software se entrega "tal cual" ("AS IS"), sin garantías de ningún tipo. Las recomendaciones de setup y combustible son orientativas para uso en simuladores de conducción; el usuario es responsable de revisar sus ajustes antes de competir.
+
+Al instalar o marcar la casilla de aceptación dentro de Setuponks, confirmas haber leído y aceptado estos términos.

@@ -1,4 +1,4 @@
-import { AppState, CatalogData, IbtReport } from './types';
+import { AppState, CatalogData, IbtReport, UpdateInfo } from './types';
 
 const isLocalhost =
   typeof window !== 'undefined' &&
@@ -58,6 +58,29 @@ export function updateWindowMode(patch: {
 
 export function saveCarTrackNote(car_id: string, track_id: string, note: string): Promise<{ ok: boolean; note: string }> {
   return postJson<{ ok: boolean; note: string }>('/api/notes', { car_id, track_id, note });
+}
+
+export function saveDriverProfile(payload: {
+  name: string;
+  email: string;
+  accepted_terms: boolean;
+  newsletter_opt_in: boolean;
+}): Promise<AppState> {
+  return postJson<AppState>('/api/profile', payload);
+}
+
+export async function checkUpdates(force: boolean = false): Promise<UpdateInfo> {
+  const res = await fetch(`${API_BASE}/api/updates/check?force=${force ? 'true' : 'false'}`);
+  return res.json() as Promise<UpdateInfo>;
+}
+
+export function downloadAndLaunchUpdate(): Promise<{
+  ok: boolean;
+  message: string;
+  downloaded_path?: string;
+  release_url?: string;
+}> {
+  return postJson('/api/updates/download?launch=true', {});
 }
 
 export function toggleStoAutoInject(enabled: boolean): Promise<AppState> {

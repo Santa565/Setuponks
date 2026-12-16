@@ -88,6 +88,28 @@ export interface IbtReport {
   findings_es?: string[];
 }
 
+export interface DriverProfile {
+  name: string;
+  email: string;
+  accepted_terms: boolean;
+  accepted_terms_version: string;
+  newsletter_opt_in: boolean;
+  registered_at: string;
+}
+
+export interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  latest_tag?: string;
+  update_available: boolean;
+  release_url: string;
+  installer_download_url: string;
+  installer_filename: string;
+  release_notes: string;
+  checked: boolean;
+  error: string;
+}
+
 export interface AppState {
   session: {
     source: 'iracing_live' | 'simulator';
@@ -148,6 +170,8 @@ export interface AppState {
     formation_lap: boolean;
     active_symptoms: string[];
   };
+  driver_profile: DriverProfile;
+  update_info: UpdateInfo;
   plan: {
     recommended_base_sto: string;
     comfort_score: number;
