@@ -250,6 +250,41 @@ def test_driver_profile_registration_and_semver_updater():
     assert prof["accepted_terms"] is True
 
 
+def test_saved_car_track_combo_prompts_user_on_reentry():
+    """Verifica que al guardar opciones para Carro + Pista y volver a entrar, avise y permita restaurar o adaptar uno nuevo."""
+    client.post("/api/mock", json={"car_path": "porsche9922cup", "track_id": "spa", "track_temp_c": 27.0, "reset_garage": True})
+    client.post("/api/comfort", json={
+        "balance_style": "esports",
+        "kerb_absorption": "soft",
+        "active_symptoms": ["entry_understeer", "kerb_bounce"],
+    })
+    save_res = client.post("/api/combo/save", json={}).json()
+    assert save_res["result"]["ok"] is True
+    assert save_res["state"]["saved_combo"]["exists"] is True
+    assert save_res["state"]["saved_combo"]["decision"] == "loaded_saved"
+
+    # Cambiar a otro carro y pista limpia las respuestas temporales
+    other = client.post("/api/mock", json={"car_path": "mx5 mx52016", "track_id": "okayama"}).json()
+    assert other["comfort"]["active_symptoms"] == []
+
+    # Volver al Porsche 992 Cup en Spa dispara el aviso pending_choice sin forzar hasta que el usuario elija
+    reenter = client.post("/api/mock", json={"car_path": "porsche9922cup", "track_id": "spa"}).json()
+    assert reenter["saved_combo"]["exists"] is True
+    assert reenter["saved_combo"]["decision"] == "pending_choice"
+
+    # Si elige instalar el que ya tenía, restaura modo esports, pianos suaves y las 2 respuestas guardadas
+    restored = client.post("/api/combo/apply-saved").json()["state"]
+    assert restored["saved_combo"]["decision"] == "loaded_saved"
+    assert restored["comfort"]["balance_style"] == "esports"
+    assert restored["comfort"]["kerb_absorption"] == "soft"
+    assert set(restored["comfort"]["active_symptoms"]) == {"entry_understeer", "kerb_bounce"}
+
+    # Y si elige adaptar uno nuevo, limpia síntomas para recalcular desde cero
+    fresh = client.post("/api/combo/adapt-new").json()["state"]
+    assert fresh["saved_combo"]["decision"] == "new_adapted"
+    assert fresh["comfort"]["active_symptoms"] == []
+
+
 def test_window_focus_and_restore_default_state():
     r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
     assert r1["window"]["target_view"] == "overlay"

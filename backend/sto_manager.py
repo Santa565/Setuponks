@@ -234,6 +234,89 @@ class StoVaultManager:
             "message": f"Listo en iRacing: My Setups -> !_Setuponks -> {sto_filename}",
         }
 
+    def find_best_vault_entry(
+        self,
+        car_path: str,
+        track_id: str,
+        track_temp_c: float,
+        track_wetness: int,
+        balance_style: str,
+        require_same_track: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        is_wet = track_wetness >= 4
+        candidates = [e for e in self._load_index() if e.get("car_path") == car_path]
+        best_entry: Optional[Dict[str, Any]] = None
+        best_score = -9999.0
+
+        for e in candidates:
+            if require_same_track and e.get("track_id") != track_id:
+                continue
+            vpath = Path(str(e.get("vault_path", "")))
+            if not vpath.exists():
+                continue
+            score = 0.0
+            if e.get("track_id") == track_id:
+                score += 100.0
+            if bool(e.get("is_wet")) == is_wet:
+                score += 60.0
+            else:
+                score -= 60.0
+            temp_diff = abs(float(e.get("track_temp_c", 26.0)) - track_temp_c)
+            score -= temp_diff * 1.5
+            if e.get("balance_style") == balance_style:
+                score += 15.0
+            if score > best_score:
+                best_score = score
+                best_entry = e
+        return best_entry
+
+    def force_inject_saved_combo_sto(
+        self,
+        car_path: str,
+        track_id: str,
+        track_temp_c: float,
+        track_wetness: int,
+        balance_style: str,
+        preferred_filename: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Inyecta explícitamente en My Setups > !_Setuponks el .sto guardado de este Carro + Circuito."""
+        if not car_path:
+            return None
+        entries = [e for e in self._load_index() if e.get("car_path") == car_path]
+        chosen: Optional[Dict[str, Any]] = None
+        if preferred_filename:
+            for e in entries:
+                if e.get("filename") == preferred_filename and Path(str(e.get("vault_path", ""))).exists():
+                    chosen = e
+                    break
+        if chosen is None:
+            chosen = self.find_best_vault_entry(
+                car_path, track_id, track_temp_c, track_wetness, balance_style, require_same_track=True
+            )
+        if chosen is None:
+            return None
+
+        src = Path(str(chosen["vault_path"]))
+        car_dir = get_iracing_setups_root() / car_path
+        target_dir = car_dir / "!_Setuponks"
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            mode_lbl = "ESPORTS" if balance_style in ("esports", "agile") else ("SEGURO" if balance_style == "safe" else "BAL")
+            dest_name = f"PARA_ESTA_CARRERA_{sanitize_filename(track_id)}_{mode_lbl}.sto"
+            dest = target_dir / dest_name
+            shutil.copy2(src, dest)
+            self.last_inject_result = {
+                "ok": True,
+                "filename": dest_name,
+                "source_filename": chosen.get("filename"),
+                "game_relative_path": f"!_Setuponks/{dest_name}",
+                "full_path": str(dest),
+                "reason": f"Setup anterior restaurado en My Setups ({chosen.get('filename')}).",
+            }
+            return self.last_inject_result
+        except OSError:
+            return None
+
     def maybe_auto_inject_for_session(
         self,
         car_path: str,

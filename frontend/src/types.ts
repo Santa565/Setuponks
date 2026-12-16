@@ -88,6 +88,31 @@ export interface IbtReport {
   findings_es?: string[];
 }
 
+export interface SavedComboProfile {
+  car_id: string;
+  car_name?: string;
+  raw_car_path: string;
+  track_id: string;
+  track_name?: string;
+  balance_style: 'safe' | 'balanced' | 'esports' | 'agile';
+  kerb_absorption: 'soft' | 'normal' | 'stiff';
+  brake_stability: 'high_stability' | 'normal' | 'trail_rotation';
+  session_goal: 'qualy' | 'sprint' | 'endurance';
+  race_minutes: number;
+  formation_lap: boolean;
+  active_symptoms: string[];
+  saved_track_temp_c: number;
+  saved_is_wet: boolean;
+  sto_filename: string;
+  saved_at: string;
+}
+
+export interface SavedComboInfo {
+  exists: boolean;
+  decision: 'none' | 'pending_choice' | 'loaded_saved' | 'new_adapted';
+  profile: SavedComboProfile | null;
+}
+
 export interface DriverProfile {
   name: string;
   email: string;
@@ -171,6 +196,7 @@ export interface AppState {
     active_symptoms: string[];
   };
   driver_profile: DriverProfile;
+  saved_combo: SavedComboInfo;
   update_info: UpdateInfo;
   plan: {
     recommended_base_sto: string;

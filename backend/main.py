@@ -34,7 +34,7 @@ from sto_manager import StoVaultManager
 from updater import ReleaseUpdater
 from window_watcher import WindowFocusWatcher
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 TERMS_VERSION = "1.0"
 
 
@@ -146,6 +146,9 @@ class AppStateManager:
             "registered_at": "",
         }
         self.notes: Dict[str, str] = {}
+        self.car_track_profiles: Dict[str, Dict[str, Any]] = {}
+        self._last_seen_combo: str = ""
+        self._combo_decisions: Dict[str, str] = {}
         self.last_ibt_report: Optional[Dict[str, Any]] = None
         self._load_persisted()
 
@@ -162,6 +165,8 @@ class AppStateManager:
                 self.sto_vault.auto_inject_enabled = bool(raw["auto_inject_sto"])
             if isinstance(raw.get("driver_profile"), dict):
                 self.driver_profile.update(raw["driver_profile"])
+            if isinstance(raw.get("car_track_profiles"), dict):
+                self.car_track_profiles = dict(raw["car_track_profiles"])
             self.notes = dict(raw.get("notes") or {})
         except Exception:
             pass
@@ -179,11 +184,133 @@ class AppStateManager:
                 },
                 "auto_inject_sto": self.sto_vault.auto_inject_enabled,
                 "driver_profile": self.driver_profile,
+                "car_track_profiles": self.car_track_profiles,
                 "notes": self.notes,
             }
             DATA_FILE.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         except Exception:
             pass
+
+    def _resolve_saved_combo_entry(self, car_id: str, car_path: str, track_id: str) -> Optional[Dict[str, Any]]:
+        combo_key = f"{car_id}::{track_id}"
+        saved = self.car_track_profiles.get(combo_key)
+        if saved:
+            return saved
+        # También detectar si existe un .sto guardado en la bóveda para exactamente este carro y circuito
+        vault_match = self.sto_vault.find_best_vault_entry(
+            car_path=car_path,
+            track_id=track_id,
+            track_temp_c=26.0,
+            track_wetness=1,
+            balance_style=self.comfort.balance_style,
+            require_same_track=True,
+        )
+        if vault_match:
+            return {
+                "car_id": car_id,
+                "raw_car_path": car_path,
+                "track_id": track_id,
+                "track_name": vault_match.get("track_name", track_id),
+                "balance_style": vault_match.get("balance_style", "safe"),
+                "kerb_absorption": self.comfort.kerb_absorption,
+                "brake_stability": self.comfort.brake_stability,
+                "session_goal": self.comfort.session_goal,
+                "race_minutes": self.comfort.race_minutes,
+                "formation_lap": self.comfort.formation_lap,
+                "active_symptoms": [],
+                "saved_track_temp_c": vault_match.get("track_temp_c", 26.0),
+                "saved_is_wet": bool(vault_match.get("is_wet", False)),
+                "sto_filename": vault_match.get("filename", ""),
+                "saved_at": vault_match.get("saved_at", ""),
+            }
+        return None
+
+    def save_current_combo_profile(self, custom_label: str = "") -> Dict[str, Any]:
+        snap = self.connector.get_session_snapshot()
+        car_id = snap["car"]["car_id"]
+        car_path = snap["car"]["raw_car_path"]
+        track_id = snap["track"]["track_id"]
+        combo_key = f"{car_id}::{track_id}"
+
+        sto_res = self.sto_vault.save_current_iracing_setup(
+            car_path=car_path,
+            track_id=track_id,
+            track_name=snap["track"]["name"],
+            track_temp_c=snap["conditions"]["track_temp_c"],
+            track_wetness=snap["conditions"]["track_wetness"],
+            balance_style=self.comfort.balance_style,
+            custom_label=custom_label,
+        )
+        sto_filename = sto_res.get("filename", "") if sto_res.get("ok") else (
+            self.car_track_profiles.get(combo_key, {}).get("sto_filename", "")
+        )
+
+        entry = {
+            "car_id": car_id,
+            "car_name": snap["car"]["name"],
+            "raw_car_path": car_path,
+            "track_id": track_id,
+            "track_name": snap["track"]["name"],
+            "balance_style": self.comfort.balance_style,
+            "kerb_absorption": self.comfort.kerb_absorption,
+            "brake_stability": self.comfort.brake_stability,
+            "session_goal": self.comfort.session_goal,
+            "race_minutes": self.comfort.race_minutes,
+            "formation_lap": self.comfort.formation_lap,
+            "active_symptoms": list(self.comfort.active_symptoms),
+            "saved_track_temp_c": snap["conditions"]["track_temp_c"],
+            "saved_is_wet": snap["conditions"]["track_wetness"] >= 4,
+            "sto_filename": sto_filename,
+            "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        }
+        self.car_track_profiles[combo_key] = entry
+        self._combo_decisions[combo_key] = "loaded_saved"
+        self.save_persisted()
+
+        if sto_res.get("ok"):
+            msg = f"Preferencias y archivo {sto_filename} guardados para este carro y pista."
+        else:
+            msg = "Preferencias y ajustes de este carro y pista guardados para tus próximas sesiones."
+        return {"ok": True, "message": msg, "sto_saved": bool(sto_res.get("ok")), "entry": entry}
+
+    def apply_saved_combo(self) -> Dict[str, Any]:
+        snap = self.connector.get_session_snapshot()
+        car_id = snap["car"]["car_id"]
+        car_path = snap["car"]["raw_car_path"]
+        track_id = snap["track"]["track_id"]
+        combo_key = f"{car_id}::{track_id}"
+        saved = self._resolve_saved_combo_entry(car_id, car_path, track_id)
+        if not saved:
+            return {"ok": False, "message": "No hay configuración previa guardada para este carro y pista."}
+
+        for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "formation_lap"):
+            if k in saved and saved[k] is not None:
+                setattr(self.comfort, k, saved[k])
+        self.comfort.active_symptoms = list(saved.get("active_symptoms") or [])
+
+        injected = self.sto_vault.force_inject_saved_combo_sto(
+            car_path=car_path,
+            track_id=track_id,
+            track_temp_c=snap["conditions"]["track_temp_c"],
+            track_wetness=snap["conditions"]["track_wetness"],
+            balance_style=self.comfort.balance_style,
+            preferred_filename=str(saved.get("sto_filename") or ""),
+        )
+        self._combo_decisions[combo_key] = "loaded_saved"
+        self.save_persisted()
+        msg = (
+            f"Setup anterior cargado e instalado en My Setups ({injected['filename']})."
+            if injected and injected.get("ok")
+            else "Tus opciones y ajustes guardados para este carro y pista fueron restaurados."
+        )
+        return {"ok": True, "message": msg}
+
+    def adapt_new_combo(self) -> Dict[str, Any]:
+        snap = self.connector.get_session_snapshot()
+        combo_key = f"{snap['car']['car_id']}::{snap['track']['track_id']}"
+        self.comfort.active_symptoms = []
+        self._combo_decisions[combo_key] = "new_adapted"
+        return {"ok": True, "message": "Calculando setup nuevo adaptado a las condiciones actuales de pista."}
 
     def apply_ibt_report(self, report: Dict[str, Any], apply_to_setup: bool = True) -> None:
         clean_rep = {k: v for k, v in report.items() if k != "raw_car_setup"}
@@ -199,24 +326,39 @@ class AppStateManager:
     def build_full_payload(self) -> Dict[str, Any]:
         snapshot = self.connector.get_session_snapshot()
         car_path = snapshot["car"]["raw_car_path"]
+        car_id = snapshot["car"]["car_id"]
         track_id = snapshot["track"]["track_id"]
+        combo_key = f"{car_id}::{track_id}"
 
-        # Auto-inyección de .sto en Documents/iRacing/setups/<car_path>/!_Setuponks/
-        if snapshot["source"] == "iracing_live" or self.sto_vault.auto_inject_enabled:
-            self.sto_vault.maybe_auto_inject_for_session(
-                car_path=car_path,
-                track_id=track_id,
-                track_temp_c=snapshot["conditions"]["track_temp_c"],
-                track_wetness=snapshot["conditions"]["track_wetness"],
-                balance_style=self.comfort.balance_style,
-            )
+        saved_entry = self._resolve_saved_combo_entry(car_id, car_path, track_id)
+
+        # Cuando cambia el Carro o el Circuito activo:
+        if combo_key != self._last_seen_combo:
+            self._last_seen_combo = combo_key
+            if saved_entry is not None:
+                # Preguntar siempre primero si desea instalar su setup previo o adaptar uno nuevo
+                self._combo_decisions[combo_key] = "pending_choice"
+                self.comfort.active_symptoms = []
+            else:
+                self.comfort.active_symptoms = []
+                self._combo_decisions.pop(combo_key, None)
+
+        decision = self._combo_decisions.get(combo_key, "pending_choice" if saved_entry else "none")
+
+        # Solo auto-inyectar en silencio si NO está pendiente de respuesta del usuario
+        if decision != "pending_choice" and (snapshot["source"] == "iracing_live" or self.sto_vault.auto_inject_enabled):
+            if decision != "new_adapted":
+                self.sto_vault.maybe_auto_inject_for_session(
+                    car_path=car_path,
+                    track_id=track_id,
+                    track_temp_c=snapshot["conditions"]["track_temp_c"],
+                    track_wetness=snapshot["conditions"]["track_wetness"],
+                    balance_style=self.comfort.balance_style,
+                )
 
         plan = self.engine.generate_plan(snapshot, self.comfort)
         win = self.watcher.get_window_state()
         sto_status = self.sto_vault.list_car_sto_status(car_path, track_id)
-
-        car_id = snapshot["car"]["car_id"]
-        note_key = f"{car_id}::{track_id}"
 
         clean_session = {
             k: v for k, v in snapshot.items()
@@ -227,6 +369,11 @@ class AppStateManager:
         return {
             "session": clean_session,
             "comfort": self.comfort.to_dict(),
+            "saved_combo": {
+                "exists": saved_entry is not None,
+                "decision": decision,
+                "profile": saved_entry,
+            },
             "driver_profile": self.driver_profile,
             "update_info": self.updater._cached_info,
             "plan": plan,
@@ -236,7 +383,7 @@ class AppStateManager:
                 "local_files": list_local_ibt_files(8),
                 "last_report": self.last_ibt_report,
             },
-            "note": self.notes.get(note_key, ""),
+            "note": self.notes.get(combo_key, ""),
         }
 
 
@@ -329,8 +476,34 @@ def update_comfort(payload: ComfortUpdatePayload) -> Dict[str, Any]:
     for k, v in data.items():
         if hasattr(manager.comfort, k):
             setattr(manager.comfort, k, v)
+    # Si el usuario ya había cargado o guardado un perfil para este Carro + Circuito, mantenerlo sincronizado
+    snap = manager.connector.get_session_snapshot()
+    combo_key = f"{snap['car']['car_id']}::{snap['track']['track_id']}"
+    if combo_key in manager.car_track_profiles and manager._combo_decisions.get(combo_key) == "loaded_saved":
+        saved = manager.car_track_profiles[combo_key]
+        for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "formation_lap"):
+            saved[k] = getattr(manager.comfort, k)
+        saved["active_symptoms"] = list(manager.comfort.active_symptoms)
     manager.save_persisted()
     return manager.build_full_payload()
+
+
+@app.post("/api/combo/save")
+def save_combo_endpoint(payload: SaveStoPayload) -> Dict[str, Any]:
+    res = manager.save_current_combo_profile(custom_label=payload.custom_label or "")
+    return {"result": res, "state": manager.build_full_payload()}
+
+
+@app.post("/api/combo/apply-saved")
+def apply_saved_combo_endpoint() -> Dict[str, Any]:
+    res = manager.apply_saved_combo()
+    return {"result": res, "state": manager.build_full_payload()}
+
+
+@app.post("/api/combo/adapt-new")
+def adapt_new_combo_endpoint() -> Dict[str, Any]:
+    res = manager.adapt_new_combo()
+    return {"result": res, "state": manager.build_full_payload()}
 
 
 @app.post("/api/garage/reanchor")

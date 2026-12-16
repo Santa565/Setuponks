@@ -2,23 +2,23 @@ import React, { useState } from 'react';
 import {
   Check,
   ArrowRight,
-  Wrench,
-  FileCode2,
   RefreshCw,
   ChevronDown,
   ChevronUp,
+  Save,
 } from 'lucide-react';
-import { ChecklistItem } from '../types';
+import { ChecklistItem, StoStatus } from '../types';
 
 interface Props {
   recommendedBaseSto: string;
   loadedSetupName: string;
   isSimulator: boolean;
   isFixedSetup: boolean;
-  localStoFiles: string[];
   checklist: ChecklistItem[];
+  stoStatus: StoStatus;
   onMockApply: (itemId: string) => void;
   onReanchorBaseline: () => void;
+  onSaveCombo: () => Promise<string>;
 }
 
 export const GarageChecklist: React.FC<Props> = ({
@@ -26,214 +26,227 @@ export const GarageChecklist: React.FC<Props> = ({
   loadedSetupName,
   isSimulator,
   isFixedSetup,
-  localStoFiles,
   checklist,
+  stoStatus,
   onMockApply,
   onReanchorBaseline,
+  onSaveCombo,
 }) => {
-  const [showCompleted, setShowCompleted] = useState<boolean>(true);
+  const [showCompleted, setShowCompleted] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [saveMsg, setSaveMsg] = useState<string>('');
 
   const pendingItems = checklist.filter((c) => c.status !== 'matched');
   const completedItems = checklist.filter((c) => c.status === 'matched');
 
+  const handleSaveClick = async () => {
+    setSaving(true);
+    try {
+      const msg = await onSaveCombo();
+      setSaveMsg(msg);
+      setTimeout(() => setSaveMsg(''), 4000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="card">
-      <div className="card-header">
-        <div className="card-title">
-          <Wrench size={14} color="#9ba1ad" />
-          Ajustes del Garaje ({pendingItems.length} pendientes · {completedItems.length} aplicados)
+      {/* Cabecera corta y directa */}
+      <div className="card-header" style={{ marginBottom: 10 }}>
+        <div>
+          <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#e6e8ec' }}>
+            {pendingItems.length === 0
+              ? 'Garaje listo para salir a pista'
+              : `${pendingItems.length} ${pendingItems.length === 1 ? 'ajuste por mover' : 'ajustes por mover'} en el garaje`}
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#9ba1ad', marginTop: 2 }}>
+            {!isFixedSetup && (
+              <>
+                Base: <strong className="mono" style={{ color: '#e6e8ec' }}>{recommendedBaseSto}</strong> (activo:{' '}
+                <span className="mono">{loadedSetupName}</span>) ·{' '}
+              </>
+            )}
+            Mueve los valores y pulsa <strong>Aplicar</strong> en iRacing.
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {!isSimulator && (
             <button
               className="btn btn-sm"
-              title="Recalcular ajustes tomando como punto de partida el setup que tienes cargado ahora"
+              title="Tomar el setup que acabas de cargar en iRacing como punto de partida"
               onClick={onReanchorBaseline}
             >
               <RefreshCw size={12} />
-              Usar Garaje Actual como Base
+              Re-leer base
             </button>
           )}
           {isSimulator && pendingItems.length > 0 && (
             <button className="btn btn-emerald btn-sm" onClick={() => onMockApply('all')}>
-              Aplicar Todo en Simulador ({pendingItems.length})
+              Simular Aplicar Todo ({pendingItems.length})
             </button>
           )}
         </div>
       </div>
 
-      <div
-        style={{
-          background: '#13161b',
-          border: '1px solid #262b33',
-          borderRadius: 6,
-          padding: '9px 12px',
-          fontSize: '0.77rem',
-          color: '#9ba1ad',
-          marginBottom: 12,
-          lineHeight: 1.4,
-        }}
-      >
-        <strong style={{ color: '#e6e8ec' }}>Instrucción:</strong> Ajusta en iRacing los valores pendientes y pulsa el botón{' '}
-        <strong style={{ color: '#e6e8ec' }}>APPLY</strong> abajo en el garaje. Al pulsar Apply, cada fila pasará automáticamente a la sección de aplicados.
-      </div>
-
-      {!isFixedSetup && (
-        <div className="base-sto-box">
+      {/* Lista ultra limpia: 1 sola fila por ajuste, sin párrafos debajo */}
+      {pendingItems.length === 0 ? (
+        <div
+          style={{
+            background: '#17231c',
+            border: '1px solid #2c4a37',
+            borderRadius: 6,
+            padding: '18px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
           <div>
-            <div style={{ fontSize: '0.72rem', color: '#9ba1ad', marginBottom: 2 }}>
-              Archivo base sugerido en &quot;iRacing Setups&quot; (o carpeta !_Setuponks en &quot;My Setups&quot;):
+            <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#9ec4ac' }}>
+              Todo configurado al 100%
             </div>
-            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#e6e8ec', display: 'flex', alignItems: 'center', gap: 7 }}>
-              <FileCode2 size={15} color="#9ba1ad" />
-              <span className="mono">{recommendedBaseSto}</span>
+            <div style={{ fontSize: '0.77rem', color: '#9ba1ad', marginTop: 2 }}>
+              Guarda este setup para que la próxima vez en esta pista se cargue en un clic.
             </div>
-            {localStoFiles.length > 0 && (
-              <div style={{ fontSize: '0.71rem', color: '#6b7280', marginTop: 2 }}>
-                En tu carpeta local: {localStoFiles.slice(0, 4).join(', ')}
-              </div>
-            )}
           </div>
-          <div className="tag">
-            Activo: <span className="mono">{loadedSetupName}</span>
-          </div>
+          <button className="btn btn-emerald" disabled={saving} onClick={handleSaveClick}>
+            <Save size={14} />
+            {saving ? 'Guardando...' : 'Guardar setup para este carro y pista'}
+          </button>
         </div>
-      )}
-
-      <div className="category-block">
-        <div className="category-heading" style={{ color: pendingItems.length === 0 ? '#9ec4ac' : '#d9be8c' }}>
-          {pendingItems.length === 0
-            ? 'SIN AJUSTES PENDIENTES'
-            : `PENDIENTES POR AJUSTAR (${pendingItems.length})`}
-        </div>
-
-        {pendingItems.length === 0 ? (
-          <div
-            style={{
-              background: '#17231c',
-              border: '1px solid #2c4a37',
-              borderRadius: 6,
-              padding: '20px 16px',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: '0.96rem', fontWeight: 700, color: '#9ec4ac', marginBottom: 4 }}>
-              Garaje configurado al 100%
-            </div>
-            <div style={{ fontSize: '0.78rem', color: '#9ba1ad' }}>
-              Todos los parámetros coinciden con las condiciones actuales de pista y el modo seleccionado.
-            </div>
-          </div>
-        ) : (
-          <div className="checklist-rows">
-            {pendingItems.map((item) => (
+      ) : (
+        <div className="checklist-rows">
+          {pendingItems.map((item) => {
+            const tabOnly = item.garage_location_es.split('›')[0]?.trim() || item.category;
+            return (
               <div
                 className={`check-row adjust ${item.priority === 'critical' ? 'critical' : ''}`}
                 key={item.id}
+                style={{ padding: '9px 13px' }}
               >
-                <div>
-                  <div style={{ fontSize: '0.68rem', color: '#9ba1ad', fontWeight: 600, marginBottom: 2 }}>
-                    {item.category} · <span className="mono">{item.garage_location_es}</span>
-                  </div>
-                  <div className="param-title">{item.parameter_es}</div>
-                  <div className="param-reason">{item.reason_es}</div>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
-                  <div
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flexWrap: 'wrap' }}>
+                  <span
                     className="mono"
                     style={{
-                      fontSize: '0.82rem',
+                      fontSize: '0.67rem',
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: 4,
+                      background: '#20242b',
+                      border: '1px solid #383e4a',
+                      color: '#9ba1ad',
+                      whiteSpace: 'nowrap',
+                    }}
+                    title={item.garage_location_es}
+                  >
+                    {tabOnly}
+                  </span>
+                  <span style={{ fontSize: '0.86rem', fontWeight: 600, color: '#e6e8ec' }}>
+                    {item.parameter_es}
+                  </span>
+                  <span className="help-dot" title={`${item.garage_location_es} — ${item.reason_es}`}>
+                    ?
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <div className="mono" style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ color: '#9ba1ad' }}>{item.current_value}</span>
+                    <ArrowRight size={13} color="#6b7280" />
+                    <strong style={{ color: '#e6e8ec', fontSize: '0.86rem' }}>{item.recommended_value}</strong>
+                  </div>
+
+                  <span
+                    className="mono"
+                    style={{
+                      fontSize: '0.78rem',
                       fontWeight: 700,
                       color: item.priority === 'critical' ? '#f2dad8' : '#111315',
                       background: item.priority === 'critical' ? '#8c3732' : '#c29648',
                       padding: '3px 9px',
                       borderRadius: 4,
+                      minWidth: 120,
+                      textAlign: 'center',
                       whiteSpace: 'nowrap',
                     }}
                   >
                     {item.action_es}
-                  </div>
+                  </span>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.77rem' }}>
-                    <span className="mono" style={{ color: '#9ba1ad' }}>
-                      Actual: {item.current_value}
-                    </span>
-                    <ArrowRight size={13} color="#6b7280" />
-                    <strong className="mono" style={{ color: '#e6e8ec' }}>
-                      Objetivo: {item.recommended_value}
-                    </strong>
-                    {isSimulator && (
-                      <button
-                        className="btn btn-sm"
-                        style={{ marginLeft: 4 }}
-                        onClick={() => onMockApply(item.id)}
-                      >
-                        Aplicar
-                      </button>
-                    )}
-                  </div>
+                  {isSimulator && (
+                    <button className="btn btn-sm" onClick={() => onMockApply(item.id)}>
+                      OK
+                    </button>
+                  )}
                 </div>
               </div>
-            ))}
-          </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Pie limpio: Guardar para próximas carreras + Desplegable de ya aplicados */}
+      <div
+        style={{
+          marginTop: 14,
+          paddingTop: 12,
+          borderTop: '1px solid #262b33',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button className="btn btn-sm btn-primary" disabled={saving} onClick={handleSaveClick}>
+            <Save size={13} />
+            {saving ? 'Guardando...' : 'Guardar mis opciones y setup para esta pista'}
+          </button>
+          {saveMsg ? (
+            <span style={{ fontSize: '0.76rem', color: '#9ec4ac' }}>{saveMsg}</span>
+          ) : stoStatus.last_inject?.ok ? (
+            <span className="mono" style={{ fontSize: '0.73rem', color: '#9ba1ad' }}>
+              En My Setups: {stoStatus.last_inject.game_relative_path}
+            </span>
+          ) : null}
+        </div>
+
+        {completedItems.length > 0 && (
+          <button
+            className="btn btn-sm"
+            onClick={() => setShowCompleted(!showCompleted)}
+          >
+            <Check size={13} color="#76ad8b" />
+            {showCompleted ? `Ocultar listos (${completedItems.length})` : `Ver ya listos (${completedItems.length})`}
+            {showCompleted ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
         )}
       </div>
 
-      {completedItems.length > 0 && (
-        <div className="category-block" style={{ marginTop: 14 }}>
-          <button
-            onClick={() => setShowCompleted(!showCompleted)}
-            style={{
-              width: '100%',
-              background: 'transparent',
-              border: 'none',
-              borderBottom: '1px solid #262b33',
-              paddingBottom: 6,
-              marginBottom: 8,
-              color: '#9ec4ac',
-              fontSize: '0.73rem',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              cursor: 'pointer',
-            }}
-          >
-            <span>Aplicados en Garaje ({completedItems.length})</span>
-            {showCompleted ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </button>
-
-          {showCompleted && (
-            <div className="checklist-rows">
-              {completedItems.map((item) => (
-                <div
-                  className="check-row matched"
-                  key={item.id}
-                  style={{ padding: '7px 12px' }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Check size={14} color="#76ad8b" />
-                    <span style={{ fontSize: '0.82rem', color: '#9ba1ad', textDecoration: 'line-through' }}>
-                      {item.parameter_es}
-                    </span>
-                  </div>
-                  <span
-                    className="mono"
-                    style={{
-                      fontSize: '0.79rem',
-                      fontWeight: 600,
-                      color: '#9ec4ac',
-                    }}
-                  >
-                    {item.current_value}
-                  </span>
-                </div>
-              ))}
+      {showCompleted && completedItems.length > 0 && (
+        <div className="checklist-rows" style={{ marginTop: 10 }}>
+          {completedItems.map((item) => (
+            <div
+              className="check-row matched"
+              key={item.id}
+              style={{ padding: '6px 12px' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Check size={13} color="#76ad8b" />
+                <span style={{ fontSize: '0.8rem', color: '#9ba1ad' }}>
+                  {item.parameter_es}
+                </span>
+              </div>
+              <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 600, color: '#9ec4ac' }}>
+                {item.current_value}
+              </span>
             </div>
-          )}
+          ))}
         </div>
       )}
     </div>

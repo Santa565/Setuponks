@@ -94,6 +94,27 @@ export function saveCurrentIracingSto(custom_label: string = ''): Promise<{
   return postJson('/api/sto/save-current', { custom_label });
 }
 
+export function saveCurrentComboSetup(custom_label: string = ''): Promise<{
+  result: { ok: boolean; message: string; sto_saved?: boolean };
+  state: AppState;
+}> {
+  return postJson('/api/combo/save', { custom_label });
+}
+
+export function applySavedComboSetup(): Promise<{
+  result: { ok: boolean; message: string };
+  state: AppState;
+}> {
+  return postJson('/api/combo/apply-saved', {});
+}
+
+export function adaptNewComboSetup(): Promise<{
+  result: { ok: boolean; message: string };
+  state: AppState;
+}> {
+  return postJson('/api/combo/adapt-new', {});
+}
+
 export async function uploadExternalStoFile(file: File): Promise<{
   result: { ok: boolean; message: string; filename?: string };
   state: AppState;

@@ -1,14 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
-  CloudRain,
-  Compass,
   FlaskConical,
   Layers,
   Monitor,
   Thermometer,
   Wind,
+  Fuel,
 } from 'lucide-react';
 import {
   WS_URL,
@@ -18,14 +16,16 @@ import {
   fetchInitialState,
   reanchorGarageBaseline,
   saveCarTrackNote,
+  saveCurrentComboSetup,
   updateComfort,
   updateMockScenario,
   updateWindowMode,
 } from './api';
 import { ComfortAndFeedback } from './components/ComfortAndFeedback';
-import { ModeSelectorBar } from './components/ModeSelectorBar';
 import { GarageChecklist } from './components/GarageChecklist';
+import { ModeSelectorBar } from './components/ModeSelectorBar';
 import { OverlayView } from './components/OverlayView';
+import { SavedComboPrompt } from './components/SavedComboPrompt';
 import { SimulatorDrawer } from './components/SimulatorDrawer';
 import { StoAndIbtPanel } from './components/StoAndIbtPanel';
 import { TelemetryAndNotes } from './components/TelemetryAndNotes';
@@ -33,9 +33,12 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { WelcomeModal } from './components/WelcomeModal';
 import { AppState, CatalogData } from './types';
 
+type ActiveTab = 'garage' | 'feel' | 'telemetry';
+
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null);
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('garage');
   const [showSimLab, setShowSimLab] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
@@ -114,6 +117,12 @@ export const App: React.FC = () => {
     setState(await reanchorGarageBaseline());
   };
 
+  const handleSaveCombo = async (): Promise<string> => {
+    const res = await saveCurrentComboSetup();
+    setState(res.state);
+    return res.result.message;
+  };
+
   const handleWindowPreference = async (pref: 'auto' | 'dashboard' | 'overlay') => {
     const patch: { preference: 'auto' | 'dashboard' | 'overlay'; simulated_iracing_focus?: boolean } = {
       preference: pref,
@@ -164,18 +173,15 @@ export const App: React.FC = () => {
 
   const { session, plan } = state;
   const isLive = session.source === 'iracing_live';
+  const pendingCount = plan.total_count - plan.matched_count;
+  const feelCount = state.comfort.active_symptoms.length;
+
   const tempClass =
     session.conditions.track_temp_c >= 38
       ? 'temp-hot'
       : session.conditions.track_temp_c <= 19
       ? 'temp-cold'
       : 'temp-ok';
-  const scoreClass =
-    plan.comfort_score >= 88
-      ? 'score-high'
-      : plan.comfort_score >= 65
-      ? 'score-mid'
-      : 'score-low';
 
   const needsOnboarding = !state.driver_profile?.accepted_terms || !state.driver_profile?.name;
 
@@ -192,25 +198,28 @@ export const App: React.FC = () => {
         />
       )}
 
+      {/* 1. Barra Superior */}
       <header className="topbar">
         <div className="brand-group">
           <div className="brand-logo">
             <Activity size={18} color="#9ba1ad" />
             <span>SETUPONKS</span>
-            <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>v1.3.0</span>
+            <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>
+              v1.4.0
+            </span>
           </div>
 
           <div className={`status-pill ${isLive ? 'live' : 'sim'}`}>
             <span className="pulse-dot" />
             {isLive
-              ? 'CONECTADO A iRACING'
-              : `SIN SESION 3D ACTIVA (SIMULADOR)${wsConnected ? '' : ' - RECONECTANDO'}`}
+              ? 'EN VIVO CON iRACING'
+              : `MODO SIMULADOR${wsConnected ? '' : ' - RECONECTANDO'}`}
           </div>
 
           {state.driver_profile?.name && (
             <button
               className="btn btn-sm"
-              title="Editar perfil de piloto, correo o leer Términos y Copyright"
+              title="Editar perfil de piloto o ver Términos"
               onClick={() => setShowProfileModal(true)}
             >
               Piloto: {state.driver_profile.name}
@@ -225,62 +234,50 @@ export const App: React.FC = () => {
               onClick={() => setShowSimLab(!showSimLab)}
             >
               <FlaskConical size={14} />
-              {showSimLab ? 'Ocultar Simulador' : 'Simulador de Pista'}
+              {showSimLab ? 'Cerrar Simulador' : 'Cambiar Carro / Pista'}
             </button>
           )}
 
           <button
             className="btn"
-            title="Cambiar a vista compacta flotante (atajo F8)"
+            title="Vista compacta sobre el juego (F8)"
             onClick={() => handleToggleSimulatedGameFocus(true)}
           >
             <Layers size={14} color="#9ba1ad" />
-            Modo Compacto (F8)
+            Compacto (F8)
           </button>
 
-          <div className="segmented" title="Comportamiento con Alt+Tab">
+          <div className="segmented" title="Comportamiento automático con Alt+Tab">
             <button
               className={state.window.preference === 'auto' ? 'active' : ''}
               onClick={() => handleWindowPreference('auto')}
             >
               <Monitor size={13} />
-              Auto (Alt+Tab)
+              Auto
             </button>
             <button
               className={state.window.preference === 'dashboard' ? 'active' : ''}
               onClick={() => handleWindowPreference('dashboard')}
             >
-              Ventana Completa
+              Completa
             </button>
             <button
               className={state.window.preference === 'overlay' ? 'active' : ''}
               onClick={() => handleWindowPreference('overlay')}
             >
-              Overlay Fijo
+              Overlay
             </button>
           </div>
 
           {window.setuponksDesktop?.isElectron && (
             <div className="win-controls">
-              <button
-                className="win-btn"
-                title="Minimizar"
-                onClick={() => window.setuponksDesktop?.minimize?.()}
-              >
+              <button className="win-btn" title="Minimizar" onClick={() => window.setuponksDesktop?.minimize?.()}>
                 -
               </button>
-              <button
-                className="win-btn"
-                title="Maximizar"
-                onClick={() => window.setuponksDesktop?.toggleMaximize?.()}
-              >
+              <button className="win-btn" title="Maximizar" onClick={() => window.setuponksDesktop?.toggleMaximize?.()}>
                 []
               </button>
-              <button
-                className="win-btn close"
-                title="Cerrar"
-                onClick={() => window.setuponksDesktop?.closeApp?.()}
-              >
+              <button className="win-btn close" title="Cerrar" onClick={() => window.setuponksDesktop?.closeApp?.()}>
                 X
               </button>
             </div>
@@ -290,136 +287,145 @@ export const App: React.FC = () => {
 
       <UpdateBanner updateInfo={state.update_info} />
 
-      <ModeSelectorBar comfort={state.comfort} onUpdateComfort={handleUpdateComfort} />
-
       {!isLive && showSimLab && (
-        <SimulatorDrawer
-          state={state}
-          catalog={catalog}
-          onUpdateMock={handleUpdateMock}
-        />
+        <SimulatorDrawer state={state} catalog={catalog} onUpdateMock={handleUpdateMock} />
       )}
 
-      <section className="hero-grid">
-        <div className="card">
-          <div className="card-title" style={{ marginBottom: 6 }}>
-            <Compass size={14} color="#9ba1ad" />
-            Vehículo y Circuito
+      {/* 2. Franja Resumen Compacta (Carro, Pista, Clima, Combustible y Progreso de un vistazo) */}
+      <section className="session-strip">
+        <div>
+          <div style={{ fontSize: '1.06rem', fontWeight: 700, color: '#e6e8ec' }}>
+            {session.car.name}
           </div>
-          <div className="session-car-name">{session.car.name}</div>
-          <div className="session-track-name">{session.track.name}</div>
-          <div className="badge-row">
-            <span className="tag highlight">{session.car.category}</span>
-            <span className="tag">{session.is_fixed_setup ? 'Setup Fijo (Fixed)' : 'Setup Abierto (Open)'}</span>
-            <span className="tag mono">{session.track.length_km.toFixed(2)} km</span>
-            <span className="tag mono">Altitud: {session.track.altitude_m} m</span>
-            <span className="tag">Carga: {session.track.downforce_level}</span>
+          <div style={{ fontSize: '0.82rem', color: '#9ba1ad', marginTop: 2 }}>
+            {session.track.name} ·{' '}
+            <span style={{ color: '#cbd5e1' }}>
+              {session.is_fixed_setup ? 'Setup Fijo' : 'Setup Abierto'}
+            </span>
           </div>
         </div>
 
-        <div className="card">
-          <div className="card-title" style={{ marginBottom: 8 }}>
-            <Thermometer size={14} color="#9ba1ad" />
-            Condiciones de Pista
-          </div>
-          <div className="conditions-metrics">
-            <div className="metric-box">
-              <div className="metric-label">
-                <Thermometer size={12} /> Asfalto
-              </div>
-              <div className={`metric-value ${tempClass}`}>
-                {session.conditions.track_temp_c.toFixed(1)} °C
-              </div>
-              <div className="metric-sub">Aire {session.conditions.air_temp_c.toFixed(1)} °C</div>
-            </div>
-
-            <div className="metric-box">
-              <div className="metric-label">
-                <CloudRain size={12} /> Superficie
-              </div>
-              <div className="metric-value" style={{ fontSize: '0.95rem', color: session.conditions.track_wetness >= 4 ? '#a3bcd4' : '#e6e8ec' }}>
-                {session.conditions.track_wetness >= 4 ? 'Mojado' : 'Seco'}
-              </div>
-              <div className="metric-sub">{session.conditions.track_wetness_label}</div>
-            </div>
-
-            <div className="metric-box">
-              <div className="metric-label">
-                <Wind size={12} /> Viento
-              </div>
-              <div className="metric-value">
-                {session.conditions.wind_speed_kmh.toFixed(0)} <span style={{ fontSize: '0.75rem' }}>km/h</span>
-              </div>
-              <div className="metric-sub">Dir {session.conditions.wind_dir_deg}°</div>
-            </div>
-
-            <div className="metric-box">
-              <div className="metric-label">Humedad</div>
-              <div className="metric-value">{session.conditions.humidity_pct}%</div>
-              <div className="metric-sub">Rev #{session.setup_update_count}</div>
-            </div>
-          </div>
-        </div>
-
-        <div className="card score-card">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <div>
-            <div className="card-title" style={{ marginBottom: 6 }}>
-              Estado del Garaje
+            <div className="metric-label">
+              <Thermometer size={12} /> Asfalto
             </div>
-            <div style={{ fontSize: '0.8rem', color: '#9ba1ad', lineHeight: 1.35 }}>
-              {plan.matched_count === plan.total_count
-                ? 'Garaje completo para estas condiciones.'
-                : `Faltan ${plan.total_count - plan.matched_count} ajustes y pulsar Apply.`}
+            <div className={`mono ${tempClass}`} style={{ fontSize: '1rem', fontWeight: 700 }}>
+              {session.conditions.track_temp_c.toFixed(1)} °C
             </div>
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <div className={`score-number ${scoreClass}`}>{plan.comfort_score}%</div>
-            <div className="mono" style={{ fontSize: '0.72rem', color: '#6b7280', marginTop: 4 }}>
-              {plan.matched_count}/{plan.total_count} LISTOS
+          <div>
+            <div className="metric-label">
+              <Wind size={12} /> Pista
             </div>
+            <div className="mono" style={{ fontSize: '0.86rem', fontWeight: 600, color: session.conditions.track_wetness >= 4 ? '#a3bcd4' : '#e6e8ec' }}>
+              {session.conditions.track_wetness >= 4 ? 'Mojado' : 'Seco'} · {session.conditions.wind_speed_kmh.toFixed(0)} km/h
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="metric-label">
+            <Fuel size={12} /> Combustible
+          </div>
+          <div className="mono" style={{ fontSize: '0.96rem', fontWeight: 700, color: '#e6e8ec' }}>
+            {plan.fuel_plan.recommended_start_liters} L{' '}
+            <span style={{ fontSize: '0.75rem', fontWeight: 500, color: '#9ba1ad' }}>
+              ({plan.fuel_plan.estimated_laps} vtas)
+            </span>
+          </div>
+        </div>
+
+        <div style={{ textAlign: 'right' }}>
+          <div style={{ fontSize: '0.7rem', color: '#9ba1ad', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            Garaje
+          </div>
+          <div
+            className="mono"
+            style={{
+              fontSize: '1.15rem',
+              fontWeight: 700,
+              color: pendingCount === 0 ? '#9ec4ac' : '#d9be8c',
+            }}
+          >
+            {plan.matched_count}/{plan.total_count} listos
           </div>
         </div>
       </section>
 
-      {plan.alerts.length > 0 && (
-        <section className="alerts-stack">
-          {plan.alerts.map((al, idx) => (
-            <div className={`alert-banner ${al.severity}`} key={idx}>
-              <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <div style={{ fontWeight: 700, marginBottom: 2 }}>{al.title}</div>
-                <div style={{ opacity: 0.9 }}>{al.detail}</div>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
+      {/* 3. Aviso inteligente si ya existe un setup prehecho para este Carro + Circuito */}
+      <SavedComboPrompt
+        savedCombo={state.saved_combo}
+        carName={session.car.name}
+        trackName={session.track.name}
+        onStateChange={(next) => setState(next)}
+      />
 
-      <main className="main-workspace">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <StoAndIbtPanel state={state} onStateChange={setState} />
+      {/* 4. Navegación Limpia en 3 Pestañas */}
+      <nav className="workspace-tabs">
+        <button
+          className={`tab-btn ${activeTab === 'garage' ? 'active' : ''}`}
+          onClick={() => setActiveTab('garage')}
+        >
+          <span>Garaje</span>
+          <span className={`tab-badge ${pendingCount === 0 ? 'ok' : 'warn'}`}>
+            {pendingCount === 0 ? 'Listo' : `${pendingCount} por mover`}
+          </span>
+        </button>
+
+        <button
+          className={`tab-btn ${activeTab === 'feel' ? 'active' : ''}`}
+          onClick={() => setActiveTab('feel')}
+        >
+          <span>¿Cómo sentiste el carro?</span>
+          {feelCount > 0 && <span className="tab-badge warn">{feelCount}</span>}
+        </button>
+
+        <button
+          className={`tab-btn ${activeTab === 'telemetry' ? 'active' : ''}`}
+          onClick={() => setActiveTab('telemetry')}
+        >
+          <span>Telemetría y Archivos</span>
+        </button>
+      </nav>
+
+      {/* 5. Contenido de la Pestaña Seleccionada */}
+      {activeTab === 'garage' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <ModeSelectorBar comfort={state.comfort} onUpdateComfort={handleUpdateComfort} />
 
           <GarageChecklist
             recommendedBaseSto={plan.recommended_base_sto}
             loadedSetupName={session.loaded_setup_name}
             isSimulator={!isLive}
             isFixedSetup={session.is_fixed_setup}
-            localStoFiles={session.car.local_sto_files}
             checklist={plan.checklist}
+            stoStatus={state.sto_status}
             onMockApply={handleMockApply}
             onReanchorBaseline={handleReanchor}
+            onSaveCombo={handleSaveCombo}
           />
         </div>
+      )}
 
-        <div className="right-column">
-          <ComfortAndFeedback
-            comfort={state.comfort}
-            symptomsCatalog={catalog.symptoms}
-            onUpdateComfort={handleUpdateComfort}
-          />
-          <TelemetryAndNotes state={state} onSaveNote={handleSaveNote} />
+      {activeTab === 'feel' && (
+        <ComfortAndFeedback
+          comfort={state.comfort}
+          symptomsCatalog={catalog.symptoms}
+          pendingCount={pendingCount}
+          onUpdateComfort={handleUpdateComfort}
+          onGoToGarage={() => setActiveTab('garage')}
+        />
+      )}
+
+      {activeTab === 'telemetry' && (
+        <div className="two-col-grid">
+          <StoAndIbtPanel state={state} onStateChange={setState} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <TelemetryAndNotes state={state} onSaveNote={handleSaveNote} />
+          </div>
         </div>
-      </main>
+      )}
     </div>
   );
 };
