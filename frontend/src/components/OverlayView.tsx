@@ -40,12 +40,31 @@ export const OverlayView: React.FC<Props> = ({
               fontWeight: 600,
               padding: '2px 7px',
               borderRadius: 4,
-              background: pendingItems.length === 0 ? '#17231c' : '#241f16',
-              border: pendingItems.length === 0 ? '1px solid #2c4a37' : '1px solid #4d3d22',
-              color: pendingItems.length === 0 ? '#9ec4ac' : '#d9be8c',
+              background:
+                plan.tech_inspection_passed === false
+                  ? '#281616'
+                  : pendingItems.length === 0
+                  ? '#17231c'
+                  : '#241f16',
+              border:
+                plan.tech_inspection_passed === false
+                  ? '1px solid #8c3732'
+                  : pendingItems.length === 0
+                  ? '1px solid #2c4a37'
+                  : '1px solid #4d3d22',
+              color:
+                plan.tech_inspection_passed === false
+                  ? '#f2dad8'
+                  : pendingItems.length === 0
+                  ? '#9ec4ac'
+                  : '#d9be8c',
             }}
           >
-            {pendingItems.length === 0 ? 'LISTO' : `${pendingItems.length} pendientes`}
+            {plan.tech_inspection_passed === false
+              ? 'INSPECCION FALLIDA'
+              : pendingItems.length === 0
+              ? 'LISTO'
+              : `${pendingItems.length} pendientes`}
           </span>
         </div>
 
@@ -160,7 +179,7 @@ export const OverlayView: React.FC<Props> = ({
       </div>
 
       <div className="overlay-list overlay-no-drag">
-        {pendingItems.length === 0 ? (
+        {pendingItems.length === 0 && plan.tech_inspection_passed !== false ? (
           <div
             style={{
               textAlign: 'center',
@@ -178,6 +197,24 @@ export const OverlayView: React.FC<Props> = ({
               Combustible: <strong className="mono">{plan.fuel_plan.recommended_start_liters} L</strong> ({plan.fuel_plan.estimated_laps} vtas)
               <br />
               Presión caliente: <strong className="mono">{plan.tire_targets.target_hot_min_kpa}-{plan.tire_targets.target_hot_max_kpa} kPa</strong>
+            </div>
+          </div>
+        ) : pendingItems.length === 0 && plan.tech_inspection_passed === false ? (
+          <div
+            style={{
+              textAlign: 'center',
+              padding: '18px 12px',
+              background: '#281616',
+              border: '1px solid #8c3732',
+              borderRadius: 6,
+              color: '#f2dad8',
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: '0.86rem', marginBottom: 4 }}>
+              Inspeccion tecnica fallida
+            </div>
+            <div style={{ fontSize: '0.73rem', color: '#e8c5c2' }}>
+              {(plan.tech_failures_es || []).join(' ') || 'Sube la altura de marcha en iRacing.'}
             </div>
           </div>
         ) : (

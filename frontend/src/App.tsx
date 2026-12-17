@@ -205,7 +205,7 @@ export const App: React.FC = () => {
             <Activity size={18} color="#9ba1ad" />
             <span>SETUPONKS</span>
             <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>
-              v1.4.0
+              v1.5.0
             </span>
           </div>
 
@@ -297,11 +297,28 @@ export const App: React.FC = () => {
           <div style={{ fontSize: '1.06rem', fontWeight: 700, color: '#e6e8ec' }}>
             {session.car.name}
           </div>
-          <div style={{ fontSize: '0.82rem', color: '#9ba1ad', marginTop: 2 }}>
-            {session.track.name} ·{' '}
+          <div style={{ fontSize: '0.82rem', color: '#9ba1ad', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span>{session.track.name} ({session.track.length_km.toFixed(2)} km)</span>
+            <span>·</span>
             <span style={{ color: '#cbd5e1' }}>
               {session.is_fixed_setup ? 'Setup Fijo' : 'Setup Abierto'}
             </span>
+            {session.track.is_oval && (
+              <span
+                className="mono"
+                style={{
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: 4,
+                  background: '#241f16',
+                  border: '1px solid #4d3d22',
+                  color: '#d9be8c',
+                }}
+              >
+                OVALO ASIMETRICO
+              </span>
+            )}
           </div>
         </div>
 
@@ -331,7 +348,7 @@ export const App: React.FC = () => {
           <div className="mono" style={{ fontSize: '0.96rem', fontWeight: 700, color: '#e6e8ec' }}>
             {plan.fuel_plan.recommended_start_liters} L{' '}
             <span style={{ fontSize: '0.75rem', fontWeight: 500, color: '#9ba1ad' }}>
-              ({plan.fuel_plan.estimated_laps} vtas)
+              ({plan.fuel_plan.estimated_laps} vtas{plan.fuel_plan.bop_limited ? ' · BoP' : ''})
             </span>
           </div>
         </div>
@@ -345,10 +362,17 @@ export const App: React.FC = () => {
             style={{
               fontSize: '1.15rem',
               fontWeight: 700,
-              color: pendingCount === 0 ? '#9ec4ac' : '#d9be8c',
+              color:
+                plan.tech_inspection_passed === false
+                  ? '#d99c98'
+                  : pendingCount === 0
+                  ? '#9ec4ac'
+                  : '#d9be8c',
             }}
           >
-            {plan.matched_count}/{plan.total_count} listos
+            {plan.tech_inspection_passed === false
+              ? 'Inspeccion fallida'
+              : `${plan.matched_count}/${plan.total_count} listos`}
           </div>
         </div>
       </section>
@@ -368,8 +392,12 @@ export const App: React.FC = () => {
           onClick={() => setActiveTab('garage')}
         >
           <span>Garaje</span>
-          <span className={`tab-badge ${pendingCount === 0 ? 'ok' : 'warn'}`}>
-            {pendingCount === 0 ? 'Listo' : `${pendingCount} por mover`}
+          <span className={`tab-badge ${plan.tech_inspection_passed === false ? 'warn' : pendingCount === 0 ? 'ok' : 'warn'}`}>
+            {plan.tech_inspection_passed === false
+              ? 'Inspeccion'
+              : pendingCount === 0
+              ? 'Listo'
+              : `${pendingCount} por mover`}
           </span>
         </button>
 
@@ -392,13 +420,47 @@ export const App: React.FC = () => {
       {/* 5. Contenido de la Pestaña Seleccionada */}
       {activeTab === 'garage' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <ModeSelectorBar comfort={state.comfort} onUpdateComfort={handleUpdateComfort} />
+          <ModeSelectorBar
+            comfort={state.comfort}
+            fuelPlan={plan.fuel_plan}
+            onUpdateComfort={handleUpdateComfort}
+          />
+
+          {plan.alerts.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {plan.alerts.map((al, idx) => {
+                const isErr = al.severity === 'tech_error';
+                const isWarn = al.severity === 'bop' || al.severity === 'oval' || al.severity === 'hot';
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: 6,
+                      background: isErr ? '#281616' : isWarn ? '#241f16' : '#171c23',
+                      border: isErr ? '1px solid #8c3732' : isWarn ? '1px solid #4d3d22' : '1px solid #2b3442',
+                      color: isErr ? '#f2dad8' : '#e6e8ec',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: isErr ? '#f2dad8' : isWarn ? '#d9be8c' : '#cbd5e1' }}>
+                      {al.title}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: isErr ? '#e8c5c2' : '#9ba1ad', marginTop: 2 }}>
+                      {al.detail}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           <GarageChecklist
             recommendedBaseSto={plan.recommended_base_sto}
             loadedSetupName={session.loaded_setup_name}
             isSimulator={!isLive}
             isFixedSetup={session.is_fixed_setup}
+            techPassed={plan.tech_inspection_passed !== false}
+            techFailures={plan.tech_failures_es || []}
             checklist={plan.checklist}
             stoStatus={state.sto_status}
             onMockApply={handleMockApply}

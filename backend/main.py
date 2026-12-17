@@ -34,7 +34,7 @@ from sto_manager import StoVaultManager
 from updater import ReleaseUpdater
 from window_watcher import WindowFocusWatcher
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 TERMS_VERSION = "1.0"
 
 
@@ -74,6 +74,7 @@ class ComfortUpdatePayload(BaseModel):
     brake_stability: Optional[str] = None
     session_goal: Optional[str] = None
     race_minutes: Optional[int] = None
+    use_official_race_duration: Optional[bool] = None
     formation_lap: Optional[bool] = None
     active_symptoms: Optional[List[str]] = None
 
@@ -158,7 +159,7 @@ class AppStateManager:
         try:
             raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
             c = raw.get("comfort") or {}
-            for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "formation_lap"):
+            for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "use_official_race_duration", "formation_lap"):
                 if k in c:
                     setattr(self.comfort, k, c[k])
             if "auto_inject_sto" in raw:
@@ -180,6 +181,7 @@ class AppStateManager:
                     "brake_stability": self.comfort.brake_stability,
                     "session_goal": self.comfort.session_goal,
                     "race_minutes": self.comfort.race_minutes,
+                    "use_official_race_duration": self.comfort.use_official_race_duration,
                     "formation_lap": self.comfort.formation_lap,
                 },
                 "auto_inject_sto": self.sto_vault.auto_inject_enabled,
@@ -256,6 +258,7 @@ class AppStateManager:
             "brake_stability": self.comfort.brake_stability,
             "session_goal": self.comfort.session_goal,
             "race_minutes": self.comfort.race_minutes,
+            "use_official_race_duration": self.comfort.use_official_race_duration,
             "formation_lap": self.comfort.formation_lap,
             "active_symptoms": list(self.comfort.active_symptoms),
             "saved_track_temp_c": snap["conditions"]["track_temp_c"],
@@ -283,7 +286,7 @@ class AppStateManager:
         if not saved:
             return {"ok": False, "message": "No hay configuración previa guardada para este carro y pista."}
 
-        for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "formation_lap"):
+        for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "use_official_race_duration", "formation_lap"):
             if k in saved and saved[k] is not None:
                 setattr(self.comfort, k, saved[k])
         self.comfort.active_symptoms = list(saved.get("active_symptoms") or [])
@@ -449,7 +452,8 @@ def get_catalog() -> Dict[str, Any]:
             "has_abs": c.has_abs,
             "has_tc": c.has_tc,
         }
-        for c in CAR_PROFILES.values()
+        for key, c in CAR_PROFILES.items()
+        if key == c.car_id
     ]
     tracks = [
         {
@@ -458,8 +462,10 @@ def get_catalog() -> Dict[str, Any]:
             "length_km": t.length_km,
             "downforce_level": t.downforce_level,
             "altitude_m": t.altitude_m,
+            "is_oval": bool(getattr(t, "is_oval", False)),
         }
-        for t in TRACK_PROFILES.values()
+        for key, t in TRACK_PROFILES.items()
+        if key == t.track_id
     ]
     symptoms = [{"id": sid, **meta} for sid, meta in SYMPTOM_CATALOG_ES.items()]
     return {"cars": cars, "tracks": tracks, "symptoms": symptoms}
@@ -481,7 +487,7 @@ def update_comfort(payload: ComfortUpdatePayload) -> Dict[str, Any]:
     combo_key = f"{snap['car']['car_id']}::{snap['track']['track_id']}"
     if combo_key in manager.car_track_profiles and manager._combo_decisions.get(combo_key) == "loaded_saved":
         saved = manager.car_track_profiles[combo_key]
-        for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "formation_lap"):
+        for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "use_official_race_duration", "formation_lap"):
             saved[k] = getattr(manager.comfort, k)
         saved["active_symptoms"] = list(manager.comfort.active_symptoms)
     manager.save_persisted()
@@ -531,6 +537,9 @@ def apply_in_mock_garage(payload: MockApplyPayload) -> Dict[str, Any]:
             val = item.get("mock_apply_value") or item.get("recommended_value")
             if path and val is not None:
                 manager.connector.apply_mock_garage_value(path, str(val))
+                for sec_path in item.get("secondary_setup_paths") or []:
+                    if sec_path:
+                        manager.connector.apply_mock_garage_value(sec_path, str(val))
 
     return manager.build_full_payload()
 

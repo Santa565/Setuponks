@@ -8,33 +8,43 @@ export interface ChecklistItem {
   action_es: string;
   mock_apply_value: string;
   setup_path: string[];
+  secondary_setup_paths?: string[][];
   status: 'matched' | 'adjust';
-  priority: 'critical' | 'high' | 'medium' | 'ok';
+  priority: 'critical' | 'high' | 'medium' | 'low' | 'ok';
   reason_es: string;
 }
 
 export interface WeatherAlert {
-  severity: 'rain' | 'hot' | 'cold' | 'wind' | 'altitude' | 'fixed';
+  severity: 'tech_error' | 'tech_guard' | 'bop' | 'oval' | 'rain' | 'hot' | 'cold' | 'wind' | 'altitude' | 'fixed';
   title: string;
   detail: string;
 }
 
 export interface FuelPlan {
   estimated_lap_time_s: number;
+  lap_time_source_es?: string;
+  race_source_es?: string;
+  track_length_km?: number;
   fuel_per_lap_liters: number;
   estimated_laps: number;
   total_fuel_needed_liters: number;
   recommended_start_liters: number;
   tank_capacity_liters: number;
+  effective_tank_liters?: number;
+  max_fuel_pct?: number;
+  bop_limited?: boolean;
   needs_pit_stop: boolean;
 }
 
 export interface TireTargets {
+  is_oval?: boolean;
   min_cold_kpa: number;
   target_hot_min_kpa: number;
   target_hot_max_kpa: number;
   target_hot_min_psi: number;
   target_hot_max_psi: number;
+  oval_left_hot_kpa?: [number, number];
+  oval_right_hot_kpa?: [number, number];
 }
 
 export interface TireCornerTelemetry {
@@ -99,6 +109,7 @@ export interface SavedComboProfile {
   brake_stability: 'high_stability' | 'normal' | 'trail_rotation';
   session_goal: 'qualy' | 'sprint' | 'endurance';
   race_minutes: number;
+  use_official_race_duration?: boolean;
   formation_lap: boolean;
   active_symptoms: string[];
   saved_track_temp_c: number;
@@ -161,6 +172,9 @@ export interface AppState {
     track: {
       track_id: string;
       name: string;
+      track_type?: string;
+      is_oval?: boolean;
+      oval_subtype?: string;
       length_km: number;
       altitude_m: number;
       downforce_level: string;
@@ -192,6 +206,7 @@ export interface AppState {
     brake_stability: 'high_stability' | 'normal' | 'trail_rotation';
     session_goal: 'qualy' | 'sprint' | 'endurance';
     race_minutes: number;
+    use_official_race_duration?: boolean;
     formation_lap: boolean;
     active_symptoms: string[];
   };
@@ -200,6 +215,8 @@ export interface AppState {
   update_info: UpdateInfo;
   plan: {
     recommended_base_sto: string;
+    tech_inspection_passed?: boolean;
+    tech_failures_es?: string[];
     comfort_score: number;
     matched_count: number;
     total_count: number;
@@ -240,6 +257,7 @@ export interface CatalogData {
     length_km: number;
     downforce_level: string;
     altitude_m: number;
+    is_oval?: boolean;
   }>;
   symptoms: Array<{
     id: string;

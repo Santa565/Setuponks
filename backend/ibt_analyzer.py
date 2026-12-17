@@ -1,10 +1,11 @@
 """
-Analizador Automático de Archivos de Telemetría de iRacing (`.ibt`).
+Analizador Automatico de Archivos de Telemetria de iRacing (`.ibt`).
 Extrae:
-1. Bloque `SessionInfo` YAML real (Carro, Pista, Clima y `CarSetup` en español o inglés).
+1. Bloque `SessionInfo` YAML real (Carro, Pista, TrackType Oval/Road, Clima, Limites BoP de combustible,
+   Formato oficial de carrera, estado de Inspeccion Tecnica y `CarSetup` en espanol o ingles).
 2. Canales a 60 Hz:
-   - Consumo real medido por vuelta válida, mejor vuelta e incidentes
-   - Presiones máximas reales en caliente (`LFpressure`..`RRpressure`) y temperaturas de carcasa (`LFtempCM`..`RRtempCM`)
+   - Consumo real medido por vuelta valida, mejor vuelta e incidentes
+   - Presiones maximas reales en caliente (`LFpressure`..`RRpressure`) y temperaturas de carcasa (`LFtempCM`..`RRtempCM`)
    - Bloqueos de rueda sin ABS (`LFspeed`/`LRspeed` vs `Speed`), exceso de ABS (`BrakeABSactive`),
      subviraje en curva media, sobreviraje en salida y roce de piso/difusor (`CFSRrideHeight`, `LRrideHeight`).
 """
@@ -21,6 +22,14 @@ try:
     import irsdk  # type: ignore
 except ImportError:  # pragma: no cover
     irsdk = None
+
+from iracing_connector import (
+    extract_official_race_format,
+    find_corner_dict_in_setup,
+    is_oval_track_type,
+    parse_float_from_unit,
+    parse_length_km,
+)
 
 
 def get_iracing_telemetry_dir() -> Path:
@@ -67,7 +76,7 @@ def _extract_session_yaml_from_ibt(ibt_obj: Any) -> Dict[str, Any]:
 
 def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
     if irsdk is None:
-        return {"ok": False, "message": "Librería pyirsdk no disponible."}
+        return {"ok": False, "message": "Libreria pyirsdk no disponible."}
     path = Path(file_path)
     if not path.exists():
         return {"ok": False, "message": f"No existe el archivo: {file_path}"}
@@ -78,19 +87,45 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
         session_yaml = _extract_session_yaml_from_ibt(ibt)
         weekend = session_yaml.get("WeekendInfo") or {}
         driver_info = session_yaml.get("DriverInfo") or {}
+        session_info = session_yaml.get("SessionInfo") or {}
         car_setup = session_yaml.get("CarSetup") or {}
 
         driver_idx = driver_info.get("DriverCarIdx", 0)
-        player_driver = {}
+        player_driver: Dict[str, Any] = {}
         for d in driver_info.get("Drivers") or []:
             if d.get("CarIdx") == driver_idx:
                 player_driver = d
                 break
 
         car_path = str(player_driver.get("CarPath") or "")
-        car_name = str(player_driver.get("CarScreenName") or car_path or "Vehículo")
+        car_name = str(player_driver.get("CarScreenName") or car_path or "Vehiculo")
         track_name = str(weekend.get("TrackName") or "")
         track_display = str(weekend.get("TrackDisplayName") or track_name or "Circuito")
+        track_config = str(weekend.get("TrackConfigName") or "")
+        full_track_display = (
+            f"{track_display} ({track_config})"
+            if track_config and track_config.lower() not in track_display.lower()
+            else track_display
+        )
+        track_type = str(weekend.get("TrackType") or "road course")
+        track_len_km = parse_length_km(weekend.get("TrackLength", "4.5 km"))
+        altitude_m = int(round(parse_float_from_unit(weekend.get("TrackAltitude", "150 m"), 150.0)))
+        is_oval = is_oval_track_type(track_type, track_name, full_track_display)
+
+        driver_est_lap_s = parse_float_from_unit(driver_info.get("DriverCarEstLapTime"), 0.0)
+        if driver_est_lap_s <= 0:
+            driver_est_lap_s = parse_float_from_unit(player_driver.get("CarClassEstLapTime"), 0.0)
+
+        fuel_max_ltr = parse_float_from_unit(driver_info.get("DriverCarFuelMaxLtr"), 0.0)
+        max_fuel_pct = parse_float_from_unit(driver_info.get("DriverCarMaxFuelPct"), 1.0)
+        if max_fuel_pct <= 0:
+            max_fuel_pct = 1.0
+        elif max_fuel_pct > 1.0:
+            max_fuel_pct = max_fuel_pct / 100.0
+
+        driver_passed_tech = int(driver_info.get("DriverSetupPassedTech", 1))
+        race_fmt = extract_official_race_format(session_info)
+
         setup_name = os.path.basename(str(driver_info.get("DriverSetupName") or "setup.sto"))
 
         var_names = set(ibt.var_headers_names or [])
@@ -128,7 +163,8 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
         incidents = ibt.get_all("PlayerCarMyIncidentCount") if "PlayerCarMyIncidentCount" in var_names else []
         inc_delta = int(incidents[-1] - incidents[0]) if len(incidents) >= 2 else 0
 
-        best_laps = [v for v in (ibt.get_all("LapBestLapTime") if "LapBestLapTime" in var_names else []) if v and v > 20]
+        min_valid_lap = 12.0 if is_oval else 20.0
+        best_laps = [v for v in (ibt.get_all("LapBestLapTime") if "LapBestLapTime" in var_names else []) if v and v > min_valid_lap]
         best_lap_s = round(min(best_laps), 2) if best_laps else 0.0
 
         # Presiones y temperaturas reales alcanzadas en pista
@@ -142,7 +178,11 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
             if t_vals:
                 peak_temps[c_full] = round(max(t_vals), 1)
 
-        avg_track_temp = round(sum(track_temp_series) / len(track_temp_series), 1) if track_temp_series else 26.0
+        avg_track_temp = (
+            round(sum(track_temp_series) / len(track_temp_series), 1)
+            if track_temp_series
+            else round(parse_float_from_unit(weekend.get("TrackSurfaceTemp"), 26.0), 1)
+        )
         max_wetness = int(max(wetness_series)) if wetness_series else 1
 
         # 1. Consumo real de combustible por vuelta
@@ -159,7 +199,7 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
             sorted_laps = sorted(lap_start_fuel.keys())
             for lp in sorted_laps[1:-1]:
                 used = lap_start_fuel[lp] - lap_end_fuel[lp]
-                if 0.15 < used < 22.0:
+                if 0.15 < used < 25.0:
                     fuel_per_lap_samples.append(used)
 
         measured_fuel_per_lap = (
@@ -168,7 +208,7 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
             else 0.0
         )
 
-        # 2. Diagnóstico físico de manejo (20 Hz)
+        # 2. Diagnostico fisico de manejo (20 Hz)
         step = 3
         heavy_brake_frames = 0
         abs_frames = 0
@@ -225,7 +265,7 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
                     min_rh = min(min_rh, lr_rh[i])
                 if i < len(rr_rh) and rr_rh[i] is not None and rr_rh[i] >= 0:
                     min_rh = min(min_rh, rr_rh[i])
-                if min_rh < 0.0025:  # < 2.5 mm del asfalto
+                if min_rh < 0.0025:
                     bottoming_hits += 1
 
         detected_symptoms: List[str] = []
@@ -235,28 +275,28 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
         if peak_temps and total_laps_seen >= 2:
             avg_peak_t = sum(peak_temps.values()) / len(peak_temps)
             avg_hot_p = sum(hot_pressures.values()) / len(hot_pressures) if hot_pressures else 0.0
-            if avg_peak_t < 70.0:
+            if avg_peak_t < 70.0 and not is_oval:
                 findings_es.append(
-                    f"Neumáticos fríos: temperatura máxima de carcasa {avg_peak_t:.1f} °C y presión caliente {avg_hot_p:.1f} kPa "
+                    f"Neumaticos frios: temperatura maxima de carcasa {avg_peak_t:.1f} °C y presion caliente {avg_hot_p:.1f} kPa "
                     f"(asfalto a {avg_track_temp:.1f} °C). Conviene subir presiones iniciales para meter calor a la goma."
                 )
-            elif avg_peak_t > 98.0:
+            elif avg_peak_t > (112.0 if is_oval else 98.0):
                 detected_symptoms.append("tires_overheating")
                 findings_es.append(
-                    f"Sobrecalentamiento de neumáticos: {avg_peak_t:.1f} °C en carcasa. Bajamos presiones iniciales y subimos protección de TC."
+                    f"Sobrecalentamiento de neumaticos: {avg_peak_t:.1f} °C en carcasa. Ajustamos presiones y balance para cuidar goma."
                 )
 
         if rear_lock_frames >= 25:
             detected_symptoms.append("entry_oversteer")
             findings_es.append(
                 f"Bloqueo trasero en frenada detectado ({rear_lock_frames * step / 60.0:.1f} s acumulados): "
-                "muy crítico en carros sin ABS porque provoca trompos al frenar; adelantamos el Brake Bias."
+                "critico en carros sin ABS porque provoca trompos al frenar; adelantamos el Brake Bias."
             )
         elif front_lock_frames >= 30:
             detected_symptoms.append("brake_lockup")
             findings_es.append(
                 f"Bloqueo delantero en frenada ({front_lock_frames * step / 60.0:.1f} s acumulados): "
-                "frena con neumáticos calientes o reduce levemente el pico inicial de pedal."
+                "frena con neumaticos calientes o reduce levemente el pico inicial de pedal."
             )
 
         abs_ratio = (abs_frames / heavy_brake_frames) if heavy_brake_frames > 20 else 0.0
@@ -278,11 +318,11 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
         if os_ratio > 0.16:
             detected_symptoms.append("exit_oversteer")
             findings_es.append(
-                f"Sobreviraje / pérdida de tracción saliendo de curva ({os_ratio * 100:.0f}% de las salidas)."
+                f"Sobreviraje / perdida de traccion saliendo de curva ({os_ratio * 100:.0f}% de las salidas)."
             )
 
         bot_ratio = (bottoming_hits / high_speed_frames) if high_speed_frames > 40 else 0.0
-        if bot_ratio > 0.04:
+        if bot_ratio > 0.04 and not is_oval:
             detected_symptoms.append("kerb_bounce")
             findings_es.append(
                 f"Roce contra el suelo (bottoming < 2.5 mm) a alta velocidad en el {bot_ratio * 100:.1f}% de las rectas."
@@ -293,16 +333,15 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
 
         if not findings_es:
             findings_es.append(
-                "Conducción limpia y estable sin bloqueos ni pérdidas de control en las vueltas registradas."
+                "Conduccion limpia y estable sin bloqueos ni perdidas de control en las vueltas registradas."
             )
 
-        # Inyectar presiones calientes reales medidas en el CarSetup para que la UI las muestre
+        # Inyectar presiones calientes reales medidas en cualquier variante de esquina de CarSetup
         if isinstance(car_setup, dict) and hot_pressures:
-            tires_node = car_setup.get("TiresAero") or car_setup.get("Tires") or {}
-            if isinstance(tires_node, dict):
-                for ck, hp in hot_pressures.items():
-                    if isinstance(tires_node.get(ck), dict):
-                        tires_node[ck]["LastHotPressure"] = f"{int(round(hp))} kPa"
+            for ck, hp in hot_pressures.items():
+                _, cdict = find_corner_dict_in_setup(car_setup, ck)
+                if isinstance(cdict, dict) and cdict:
+                    cdict["LastHotPressure"] = f"{int(round(hp))} kPa"
 
         return {
             "ok": True,
@@ -310,7 +349,17 @@ def analyze_ibt_path(file_path: str) -> Dict[str, Any]:
             "car_path": car_path,
             "car_name": car_name,
             "track_name": track_name,
-            "track_display": track_display,
+            "track_display": full_track_display,
+            "track_type": track_type,
+            "is_oval": is_oval,
+            "track_length_km": track_len_km,
+            "altitude_m": altitude_m,
+            "driver_est_lap_s": round(driver_est_lap_s, 2),
+            "fuel_max_ltr": fuel_max_ltr,
+            "max_fuel_pct": round(max_fuel_pct, 4),
+            "official_race_laps": race_fmt["official_race_laps"],
+            "official_race_minutes": race_fmt["official_race_minutes"],
+            "driver_passed_tech": driver_passed_tech,
             "loaded_setup_name": setup_name,
             "track_temp_c": avg_track_temp,
             "track_wetness": max_wetness,

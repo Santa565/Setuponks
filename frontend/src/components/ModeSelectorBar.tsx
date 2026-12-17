@@ -1,12 +1,13 @@
 import React from 'react';
-import { AppState } from '../types';
+import { AppState, FuelPlan } from '../types';
 
 interface Props {
   comfort: AppState['comfort'];
+  fuelPlan?: FuelPlan;
   onUpdateComfort: (patch: Record<string, unknown>) => void;
 }
 
-export const ModeSelectorBar: React.FC<Props> = ({ comfort, onUpdateComfort }) => {
+export const ModeSelectorBar: React.FC<Props> = ({ comfort, fuelPlan, onUpdateComfort }) => {
   const current = comfort.balance_style === 'agile' ? 'esports' : comfort.balance_style;
   const isSafe = current === 'safe';
   const isEsports = current === 'esports';
@@ -113,8 +114,23 @@ export const ModeSelectorBar: React.FC<Props> = ({ comfort, onUpdateComfort }) =
           >
             Qualy
           </button>
-          {[15, 20, 25, 30, 45, 60].map((mins) => {
-            const active = comfort.session_goal !== 'qualy' && comfort.race_minutes === mins;
+          <button
+            className={`btn btn-sm ${comfort.session_goal !== 'qualy' && comfort.use_official_race_duration !== false ? 'btn-primary' : ''}`}
+            title={fuelPlan?.race_source_es || 'Usar vueltas o minutos oficiales de la serie de iRacing'}
+            onClick={() =>
+              onUpdateComfort({
+                session_goal: 'sprint',
+                use_official_race_duration: true,
+              })
+            }
+          >
+            Auto Serie
+          </button>
+          {[15, 20, 30, 40, 45, 60].map((mins) => {
+            const active =
+              comfort.session_goal !== 'qualy' &&
+              comfort.use_official_race_duration === false &&
+              comfort.race_minutes === mins;
             return (
               <button
                 key={mins}
@@ -123,6 +139,7 @@ export const ModeSelectorBar: React.FC<Props> = ({ comfort, onUpdateComfort }) =
                   onUpdateComfort({
                     session_goal: mins >= 40 ? 'endurance' : 'sprint',
                     race_minutes: mins,
+                    use_official_race_duration: false,
                   })
                 }
               >

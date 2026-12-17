@@ -42,16 +42,31 @@ export const TelemetryAndNotes: React.FC<Props> = ({ state, onSaveNote }) => {
             Neumáticos y Combustible
           </div>
           <span className="tag mono">
-             Ventana caliente: {tire_targets.target_hot_min_kpa}-{tire_targets.target_hot_max_kpa} kPa ({tire_targets.target_hot_min_psi}-{tire_targets.target_hot_max_psi} psi)
+            {tire_targets.is_oval && tire_targets.oval_left_hot_kpa && tire_targets.oval_right_hot_kpa
+              ? `Caliente Izq ${tire_targets.oval_left_hot_kpa[0]}-${tire_targets.oval_left_hot_kpa[1]} / Der ${tire_targets.oval_right_hot_kpa[0]}-${tire_targets.oval_right_hot_kpa[1]} kPa`
+              : `Ventana caliente: ${tire_targets.target_hot_min_kpa}-${tire_targets.target_hot_max_kpa} kPa (${tire_targets.target_hot_min_psi}-${tire_targets.target_hot_max_psi} psi)`}
           </span>
         </div>
 
         <div className="tires-grid">
           {CORNER_LABELS.map(({ key, short }) => {
             const t = telemetry.tires[key];
+            const isLeft = key === 'LeftFront' || key === 'LeftRear';
+            const cMin =
+              tire_targets.is_oval && tire_targets.oval_left_hot_kpa && tire_targets.oval_right_hot_kpa
+                ? isLeft
+                  ? tire_targets.oval_left_hot_kpa[0]
+                  : tire_targets.oval_right_hot_kpa[0]
+                : tire_targets.target_hot_min_kpa;
+            const cMax =
+              tire_targets.is_oval && tire_targets.oval_left_hot_kpa && tire_targets.oval_right_hot_kpa
+                ? isLeft
+                  ? tire_targets.oval_left_hot_kpa[1]
+                  : tire_targets.oval_right_hot_kpa[1]
+                : tire_targets.target_hot_max_kpa;
             const hotOk =
-              t.last_hot_kpa >= tire_targets.target_hot_min_kpa - 1.5 &&
-              t.last_hot_kpa <= tire_targets.target_hot_max_kpa + 1.5;
+              t.last_hot_kpa >= cMin - 1.5 &&
+              t.last_hot_kpa <= cMax + 1.5;
 
             return (
               <div className="tire-card" key={key}>
@@ -105,7 +120,9 @@ export const TelemetryAndNotes: React.FC<Props> = ({ state, onSaveNote }) => {
               {fuel_plan.recommended_start_liters} L
             </div>
             <div className="metric-sub">
-              {fuel_plan.needs_pit_stop ? `Parada req. (${fuel_plan.total_fuel_needed_liters} L tot)` : 'Sin parada'}
+              {fuel_plan.needs_pit_stop
+                ? `Parada req. (${fuel_plan.total_fuel_needed_liters} L tot${fuel_plan.bop_limited ? ` · BoP ${fuel_plan.effective_tank_liters} L` : ''})`
+                : fuel_plan.race_source_es || 'Sin parada'}
             </div>
           </div>
         </div>

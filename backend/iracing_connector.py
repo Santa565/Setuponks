@@ -1,11 +1,12 @@
 """
 Conector Universal con iRacing SDK (memoria compartida en Windows) + Simulador Interactivo.
-v1.1.0:
-- Búsqueda recursiva universal de esquinas de neumáticos (`TiresAero -> LeftFrontTire`, `Tires -> LF`, `LeftFront`, etc.)
+v1.5.0:
+- Busqueda recursiva universal de esquinas de neumaticos (`TiresAero -> LeftFrontTire`, `Tires -> LF`, `LeftFront`, etc.)
+- Deteccion nativa de circuitos tipo Ovalo / Superspeedway (`TrackType`), limites BoP de combustible (`DriverCarMaxFuelPct`),
+  tiempo de vuelta estimado por SDK (`DriverCarEstLapTime`), formato oficial de carrera (`SessionInfo -> Sessions`)
+  y estado real de Inspeccion Tecnica (`DriverSetupPassedTech` + alturas estaticas de marcha y alertas "Demasiado bajo").
 - Soporte multi-unidad nativo (`kPa`, `psi`, `bar`, `L`, `gal`, `mm`, `in`)
-- Fusión con telemetría en vivo a 60 Hz (`LFcoldPressure`, `dcBrakeBias`, `dcTractionControl`, `dcABS`, `FuelLevel`)
-  para que incluso mover perillas del volante (Blackbox) actualice el estado en verde al instante.
-- Captura automática de `baseline_car_setup` al cargar un setup para calcular deltas relativos reales por carro.
+- Fusion con telemetria en vivo a 60 Hz (`LFcoldPressure`, `dcBrakeBias`, `dcTractionControl`, `dcABS`, `FuelLevel`).
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ WETNESS_LABELS_ES = {
     1: "Seco (Dry)",
     2: "Mayormente seco",
     3: "Chispeando / Muy ligero",
-    4: "Pista húmeda (Damp / Wet)",
+    4: "Pista humeda (Damp / Wet)",
     5: "Mojado moderado (Wet)",
     6: "Muy mojado (Heavy Wet)",
     7: "Lluvia extrema / Charcos (Monsoon)",
@@ -45,13 +46,17 @@ CORNER_ALIASES: Dict[str, Tuple[str, ...]] = {
     "RightRear": ("rightreartire", "rightrear", "rr", "rearright"),
 }
 
+TECH_TOO_LOW_MARKERS = ("demasiado bajo", "too low", "muy bajo")
+TECH_TOO_HIGH_MARKERS = ("demasiado alto", "too high", "muy alto")
+TECH_GENERIC_FAIL_MARKERS = ("tech failed", "fallida", "fallido", "invalid", "illegal", "fuera de rango")
+
 
 def parse_float_from_unit(val: Any, default: float = 0.0) -> float:
     if val is None:
         return default
     if isinstance(val, (int, float)):
         return float(val)
-    text = str(val).strip()
+    text = str(val).strip().replace(",", ".")
     match = re.search(r"[-+]?\d+(?:\.\d+)?", text)
     if not match:
         return default
@@ -82,12 +87,204 @@ def volume_to_liters(raw_val: Any) -> float:
     return round(num, 2)
 
 
+def distance_to_mm(raw_val: Any) -> Optional[float]:
+    if raw_val is None or raw_val == "":
+        return None
+    text = str(raw_val).strip().lower()
+    if not re.search(r"\d", text):
+        return None
+    num = parse_float_from_unit(text, -9999.0)
+    if num <= -9990.0:
+        return None
+    if "in" in text and "min" not in text:
+        return round(num * 25.4, 2)
+    if "cm" in text:
+        return round(num * 10.0, 2)
+    return round(num, 2)
+
+
 def parse_length_km(raw_length: Any) -> float:
     text = str(raw_length or "").lower()
     num = parse_float_from_unit(text, 4.5)
     if "mi" in text:
         return round(num * 1.60934, 3)
     return round(num, 3)
+
+
+def is_oval_track_type(track_type: str, track_name: str = "", track_display: str = "") -> bool:
+    tt = (track_type or "").strip().lower()
+    combined = f"{track_name} {track_display}".lower()
+    if "road" in tt or "street" in tt:
+        return False
+    if "roval" in combined or "road course" in combined or "combined" in combined or "grand prix" in combined:
+        return False
+    if any(k in tt for k in ("oval", "speedway")):
+        return True
+    if not tt and any(
+        k in combined
+        for k in ("talladega", "charlotte_oval", "charlotte 2025 oval", "daytona_oval", "bristol", "martinsville", "pocono", "michigan", "darlington", "richmond", "iowa", "lasvegas", "homestead_oval", "texas_oval", "atlanta_oval")
+    ):
+        return True
+    return False
+
+
+def classify_oval_subtype(track_type: str, length_km: float) -> str:
+    tt = (track_type or "").strip().lower()
+    if "super" in tt or length_km >= 3.8:
+        return "superspeedway"
+    if "short" in tt or length_km < 1.65:
+        return "short_oval"
+    return "intermediate_oval"
+
+
+def extract_official_race_format(session_info: Any) -> Dict[str, Any]:
+    """
+    Lee `SessionInfo -> Sessions` del YAML de iRacing para obtener vueltas y/o minutos oficiales de carrera.
+    Ignora topes de 24 horas (86400 s) que iRacing coloca como tiempo ilimitado en carreras por vueltas.
+    """
+    result: Dict[str, Any] = {
+        "official_race_laps": 0,
+        "official_race_minutes": 0.0,
+        "current_session_type": "Practice",
+        "has_official_race": False,
+    }
+    if not isinstance(session_info, dict):
+        return result
+    sessions = session_info.get("Sessions")
+    if not isinstance(sessions, list) or not sessions:
+        return result
+
+    last_sess = sessions[-1] if isinstance(sessions[-1], dict) else {}
+    result["current_session_type"] = str(last_sess.get("SessionType") or last_sess.get("SessionName") or "Practice")
+
+    race_candidates: List[Dict[str, Any]] = []
+    for s in sessions:
+        if not isinstance(s, dict):
+            continue
+        stype = str(s.get("SessionType") or "").lower()
+        sname = str(s.get("SessionName") or "").lower()
+        if "race" in stype or "race" in sname or "feature" in sname:
+            race_candidates.append(s)
+
+    if not race_candidates:
+        return result
+
+    chosen = race_candidates[-1]
+    raw_laps = str(chosen.get("SessionLaps") or "unlimited").strip().lower()
+    raw_time = str(chosen.get("SessionTime") or "unlimited").strip().lower()
+
+    laps_val = 0
+    if raw_laps != "unlimited" and re.search(r"\d", raw_laps):
+        laps_val = max(0, int(round(parse_float_from_unit(raw_laps, 0.0))))
+
+    mins_val = 0.0
+    if raw_time != "unlimited" and re.search(r"\d", raw_time):
+        secs = parse_float_from_unit(raw_time, 0.0)
+        # iRacing usa 86400.0000 sec cuando la carrera es estrictamente por vueltas
+        if 60.0 <= secs < 43200.0:
+            mins_val = round(secs / 60.0, 1)
+
+    result["official_race_laps"] = laps_val
+    result["official_race_minutes"] = mins_val
+    result["has_official_race"] = bool(laps_val > 0 or mins_val > 0.0)
+    return result
+
+
+def find_fuel_raw_in_setup(car_setup: Dict[str, Any]) -> Optional[str]:
+    if not isinstance(car_setup, dict):
+        return None
+    found: Optional[str] = None
+
+    def _walk(node: Any) -> None:
+        nonlocal found
+        if found is not None or not isinstance(node, dict):
+            return
+        for k, v in node.items():
+            if isinstance(v, dict):
+                _walk(v)
+            elif str(k).lower() == "fuellevel" and v is not None:
+                found = str(v)
+                return
+
+    _walk(car_setup)
+    return found
+
+
+def inspect_car_setup_tech_and_heights(
+    car_setup: Dict[str, Any],
+    driver_passed_tech: Optional[int] = None,
+) -> Dict[str, Any]:
+    explicit_fails: List[Dict[str, Any]] = []
+    too_low_locations: List[str] = []
+    too_high_locations: List[str] = []
+    ride_heights_mm: Dict[str, float] = {}
+
+    def _classify_location(path: List[str]) -> str:
+        joined = " ".join(path).lower()
+        if "leftfront" in joined or "lf" in path[-2].lower() if len(path) >= 2 else False:
+            return "LeftFront"
+        if "rightfront" in joined:
+            return "RightFront"
+        if "leftrear" in joined:
+            return "LeftRear"
+        if "rightrear" in joined:
+            return "RightRear"
+        if "front" in joined:
+            return "Front"
+        if "rear" in joined:
+            return "Rear"
+        return path[-2] if len(path) >= 2 else "Chassis"
+
+    def _walk(node: Any, path: List[str]) -> None:
+        if not isinstance(node, dict):
+            return
+        for k, v in node.items():
+            next_path = path + [str(k)]
+            kl = str(k).lower()
+            if any(ex in kl for ex in ("aerobalancecalc", "aerocalculator", "calculator")):
+                continue
+            if isinstance(v, dict):
+                _walk(v, next_path)
+            else:
+                val_str = str(v or "").strip()
+                val_low = val_str.lower()
+                loc = _classify_location(next_path)
+
+                if any(m in val_low for m in TECH_TOO_LOW_MARKERS):
+                    explicit_fails.append({"path": next_path, "location": loc, "issue": "too_low", "raw": val_str})
+                    if loc not in too_low_locations:
+                        too_low_locations.append(loc)
+                elif any(m in val_low for m in TECH_TOO_HIGH_MARKERS):
+                    explicit_fails.append({"path": next_path, "location": loc, "issue": "too_high", "raw": val_str})
+                    if loc not in too_high_locations:
+                        too_high_locations.append(loc)
+                elif any(m in val_low for m in TECH_GENERIC_FAIL_MARKERS):
+                    explicit_fails.append({"path": next_path, "location": loc, "issue": "invalid", "raw": val_str})
+
+                if kl in ("rideheight", "frontrideheight", "rearrideheight") and "atSpeed".lower() not in kl:
+                    mm = distance_to_mm(v)
+                    if mm is not None and mm > 0:
+                        if "frontrideheight" in kl:
+                            ride_heights_mm["Front"] = mm
+                        elif "rearrideheight" in kl:
+                            ride_heights_mm["Rear"] = mm
+                        else:
+                            ride_heights_mm[loc] = mm
+
+    if isinstance(car_setup, dict):
+        _walk(car_setup, [])
+
+    sdk_ok = True if driver_passed_tech is None else bool(int(driver_passed_tech) != 0)
+    if explicit_fails:
+        sdk_ok = False
+
+    return {
+        "sdk_passed_tech": sdk_ok,
+        "explicit_fails": explicit_fails,
+        "too_low_locations": too_low_locations,
+        "too_high_locations": too_high_locations,
+        "ride_heights_mm": ride_heights_mm,
+    }
 
 
 def find_corner_dict_in_setup(
@@ -110,9 +307,8 @@ def find_corner_dict_in_setup(
             if isinstance(v, dict):
                 k_clean = re.sub(r"[^a-z0-9]", "", str(k).lower())
                 if k_clean in aliases:
-                    # Priorizar el que contiene StartingPressure o ColdPressure
                     v_keys_low = {str(vk).lower() for vk in v.keys()}
-                    if any(pk in v_keys_low for pk in ("startingpressure", "coldpressure", "lasttempsomi", "lasthotpressure")):
+                    if any(pk in v_keys_low for pk in ("startingpressure", "coldpressure", "lasttempsomi", "lasttempsimo", "lasthotpressure")):
                         best_match = (next_path, v)
                         return
                     if not best_match[1]:
@@ -139,72 +335,170 @@ def list_local_sto_files(car_path: str) -> List[str]:
     return sorted(found)[:30]
 
 
-def build_mock_garage_setup(car_id: str, use_imperial: bool = False) -> Dict[str, Any]:
+def build_mock_garage_setup(
+    car_id: str,
+    use_imperial: bool = False,
+    track_id: str = "spa",
+) -> Dict[str, Any]:
     car = resolve_car_profile(car_id)
-    # Alinear presión mock inicial al escalón real de 0.5 psi (3.44738 kPa) de iRacing
-    psi_half = round((car.optimal_cold_26c_kpa / 6.89476) * 2.0) / 2.0
-    base_kpa = psi_half * 6.89476
-    if use_imperial:
-        p_str = f"{psi_half:.1f} psi"
-        hot_hi = f"{round(((car.target_hot_kpa_min + car.target_hot_kpa_max) / 2 + 4) / 6.89476, 1):.1f} psi"
-        fuel_str = f"{round(min(45.0, car.tank_capacity_liters * 0.45) / 3.78541, 1):.1f} gal"
-        rh_f = "2.05 in"
-        rh_r = "2.68 in"
+    track = TRACK_PROFILES.get(track_id) or resolve_track_profile(track_id)
+    is_oval = bool(getattr(track, "is_oval", False))
+
+    def _fmt_p(kpa_val: float) -> str:
+        psi_h = round((kpa_val / 6.89476) * 2.0) / 2.0
+        if use_imperial:
+            return f"{psi_h:.1f} psi"
+        return f"{int(round(psi_h * 6.89476))} kPa"
+
+    if is_oval:
+        is_ss = track.length_km >= 3.8
+        left_kpa = getattr(car, "superspeedway_left_cold_kpa", 207.0) if is_ss else getattr(car, "oval_left_cold_kpa", 138.0)
+        right_kpa = getattr(car, "superspeedway_right_cold_kpa", 345.0) if is_ss else getattr(car, "oval_right_cold_kpa", 276.0)
+        lf_str = _fmt_p(left_kpa)
+        lr_str = _fmt_p(left_kpa)
+        rf_str = _fmt_p(right_kpa)
+        rr_str = _fmt_p(right_kpa)
+        hot_l = _fmt_p(left_kpa + 18.0)
+        hot_r = _fmt_p(right_kpa + 32.0)
     else:
-        p_str = f"{int(round(base_kpa))} kPa"
-        hot_hi = f"{int(round((car.target_hot_kpa_min + car.target_hot_kpa_max) / 2 + 4))} kPa"
+        lf_str = _fmt_p(car.optimal_cold_26c_kpa + car.front_bias_offset_kpa)
+        rf_str = lf_str
+        lr_str = _fmt_p(car.optimal_cold_26c_kpa)
+        rr_str = lr_str
+        hot_mid = (car.target_hot_kpa_min + car.target_hot_kpa_max) / 2.0 + 3.0
+        hot_l = _fmt_p(hot_mid)
+        hot_r = hot_l
+
+    if use_imperial:
+        fuel_str = f"{round(min(45.0, car.tank_capacity_liters * 0.45) / 3.78541, 1):.1f} gal"
+        rh_f = "2.20 in"
+        rh_r = "2.75 in"
+        perch_f = "0.00 in"
+        perch_r = "0.00 in"
+    else:
         fuel_str = f"{min(45.0, round(car.tank_capacity_liters * 0.45, 1))} L"
-        rh_f = "52.0 mm"
-        rh_r = "68.0 mm"
+        min_f = max(52.0, float(getattr(car, "min_front_rh_mm", 0.0)) + 3.5)
+        min_r = max(68.0, float(getattr(car, "min_rear_rh_mm", 0.0)) + 4.0)
+        rh_f = f"{min_f:.1f} mm"
+        rh_r = f"{min_r:.1f} mm"
+        perch_f = "0.00 mm"
+        perch_r = "0.00 mm"
+
+    if is_oval:
+        return {
+            "UpdateCount": 1,
+            "Tires": {
+                "LeftFront": {"ColdPressure": lf_str, "LastHotPressure": hot_l, "LastTempsOMI": "92C, 89C, 85C"},
+                "RightFront": {"ColdPressure": rf_str, "LastHotPressure": hot_r, "LastTempsIMO": "104C, 99C, 93C"},
+                "LeftRear": {"ColdPressure": lr_str, "LastHotPressure": hot_l, "LastTempsOMI": "90C, 88C, 86C"},
+                "RightRear": {"ColdPressure": rr_str, "LastHotPressure": hot_r, "LastTempsIMO": "102C, 98C, 94C"},
+            },
+            "Chassis": {
+                "Front": {
+                    "NoseWeight": "50.6%",
+                    "CrossWeight": "54.7%",
+                    "FrontBrakeBias": f"{car.base_brake_bias:.1f}%",
+                },
+                "FrontArb": {"ArbArm": "P2"},
+                "LeftFront": {"RideHeight": "65.4 mm", "ShockCollarOffset": "82 mm", "LsCompression": "5 clics", "LsRebound": "7 clics", "Camber": "+3.8 deg"},
+                "RightFront": {"RideHeight": "73.0 mm", "ShockCollarOffset": "71 mm", "LsCompression": "5 clics", "LsRebound": "5 clics", "Camber": "-3.9 deg"},
+                "LeftRear": {"ShockCollarOffset": "96 mm", "LsCompression": "7 clics", "LsRebound": "5 clics", "Camber": "+3.0 deg"},
+                "RightRear": {"RideHeight": "70.8 mm", "ShockCollarOffset": "81 mm", "LsCompression": "5 clics", "LsRebound": "6 clics", "Camber": "-3.9 deg"},
+                "Rear": {
+                    "FuelLevel": fuel_str,
+                    "ArbArm": "P3",
+                    "DiffPreload": "14 Nm",
+                },
+            },
+        }
 
     setup: Dict[str, Any] = {
         "UpdateCount": 1,
         "TiresAero": {
             "TireType": {"TireCompound": "Dry"},
             "LeftFrontTire": {
-                "StartingPressure": p_str,
-                "LastHotPressure": hot_hi,
+                "StartingPressure": lf_str,
+                "LastHotPressure": hot_l,
                 "LastTempsOMI": "91C, 87C, 82C",
             },
             "RightFrontTire": {
-                "StartingPressure": p_str,
-                "LastHotPressure": hot_hi,
-                "LastTempsOMI": "80C, 85C, 89C",
+                "StartingPressure": rf_str,
+                "LastHotPressure": hot_r,
+                "LastTempsIMO": "82C, 86C, 90C",
             },
             "LeftRearTire": {
-                "StartingPressure": p_str,
-                "LastHotPressure": hot_hi,
+                "StartingPressure": lr_str,
+                "LastHotPressure": hot_l,
                 "LastTempsOMI": "93C, 89C, 85C",
             },
             "RightRearTire": {
-                "StartingPressure": p_str,
-                "LastHotPressure": hot_hi,
-                "LastTempsOMI": "82C, 86C, 90C",
+                "StartingPressure": rr_str,
+                "LastHotPressure": hot_r,
+                "LastTempsIMO": "84C, 88C, 91C",
             },
         },
         "Chassis": {
             "Front": {
                 "BrakePressureBias": f"{car.base_brake_bias:.1f}%",
-                "ArbBlades": "3",
+                "ArbSetting": 3,
+                "ToeIn": "-1.5 mm",
+                "CrossWeight": "50.0%",
+            },
+            "LeftFront": {
                 "RideHeight": rh_f,
+                "Camber": "-3.5 deg",
+            },
+            "RightFront": {
+                "RideHeight": rh_f,
+                "Camber": "-3.5 deg",
+            },
+            "LeftRear": {
+                "RideHeight": rh_r,
+                "Camber": "-2.6 deg",
+                "ToeIn": "+1.2 mm",
+            },
+            "RightRear": {
+                "RideHeight": rh_r,
+                "Camber": "-2.6 deg",
+                "ToeIn": "+1.2 mm",
             },
             "Rear": {
                 "FuelLevel": fuel_str,
-                "ArbBlades": "3",
-                "RideHeight": rh_r,
+                "ArbSetting": 3,
                 "DiffPreload": "65 Nm",
+            },
+        },
+        "Dampers": {
+            "FrontDampers": {
+                "LowSpeedCompressionDamping": "6 clics",
+                "HighSpeedCompressionDamping": "7 clics",
+                "LowSpeedReboundDamping": "7 clics",
+                "HighSpeedReboundDamping": "7 clics",
+            },
+            "RearDampers": {
+                "LowSpeedCompressionDamping": "6 clics",
+                "HighSpeedCompressionDamping": "7 clics",
+                "LowSpeedReboundDamping": "7 clics",
+                "HighSpeedReboundDamping": "7 clics",
             },
         },
     }
 
+    if car.category in ("Cup", "GT4", "Rookie/D"):
+        for c_name in ("LeftFront", "RightFront", "LeftRear", "RightRear"):
+            setup["Chassis"][c_name]["SpringPerchOffset"] = perch_f if "Front" in c_name else perch_r
+    elif car.category in ("Prototype", "Formula"):
+        setup["Chassis"]["Front"]["PushrodLengthOffset"] = perch_f
+        setup["Chassis"]["Rear"]["PushrodLengthOffset"] = perch_r
+
     if car.has_aero:
-        setup["TiresAero"]["AeroSettings"] = {"RearWingSetting": "4 deg"}
+        setup["TiresAero"]["AeroSettings"] = {"RearWingSetting": "5 deg"}
     if car.has_abs or car.has_tc:
         in_car: Dict[str, Any] = {}
         if car.has_abs:
-            in_car["AbsSetting"] = "4"
+            in_car["AbsSetting"] = 4
         if car.has_tc:
-            in_car["TcSetting"] = "4"
+            in_car["TcSetting"] = 4
         setup["BrakesDriveUnit"] = {"InCarDials": in_car}
 
     return setup
@@ -215,14 +509,17 @@ class IRacingConnector:
         self._ir = irsdk.IRSDK() if irsdk is not None else None
         self.force_mock: bool = False
 
-        # Guarda el CarSetup inicial de la sesión para calcular ajustes relativos válidos en cualquier carro
         self._baseline_signature: str = ""
         self.baseline_car_setup: Dict[str, Any] = {}
 
-        default_mock = build_mock_garage_setup("ferrari296gt3")
+        default_mock = build_mock_garage_setup("ferrari296gt3", False, "spa")
         self.mock_state: Dict[str, Any] = {
             "car_path": "ferrari296gt3",
+            "car_screen_name": "",
             "track_id": "spa",
+            "track_display_override": "",
+            "track_type": "road course",
+            "track_length_km_override": 0.0,
             "track_temp_c": 39.5,
             "air_temp_c": 27.0,
             "wind_speed_kmh": 18.0,
@@ -235,6 +532,13 @@ class IRacingConnector:
             "loaded_setup_name": "baseline_26c.sto",
             "in_garage": True,
             "avg_fuel_per_lap_l": 0.0,
+            "best_lap_seconds": 0.0,
+            "driver_est_lap_s": 0.0,
+            "fuel_max_ltr": 0.0,
+            "max_fuel_pct": 1.0,
+            "official_race_laps": 0,
+            "official_race_minutes": 0.0,
+            "driver_passed_tech": 1,
             "car_setup": default_mock,
             "baseline_setup": copy.deepcopy(default_mock),
         }
@@ -243,18 +547,36 @@ class IRacingConnector:
         self._baseline_signature = ""
 
     def load_ibt_into_simulator(self, ibt_report: Dict[str, Any]) -> Dict[str, Any]:
-        """Carga los datos reales de un archivo .ibt (de tu amigo o tuyo) en el Simulador."""
+        """Carga los datos reales completos de un archivo .ibt en el Simulador."""
         if ibt_report.get("car_path"):
-            self.mock_state["car_path"] = ibt_report["car_path"]
+            self.mock_state["car_path"] = str(ibt_report["car_path"])
+        self.mock_state["car_screen_name"] = str(ibt_report.get("car_name") or "")
         if ibt_report.get("track_name"):
-            tprof = resolve_track_profile(ibt_report["track_name"], ibt_report.get("track_display", ""))
+            t_len = float(ibt_report.get("track_length_km") or 4.5)
+            t_type = str(ibt_report.get("track_type") or "road course")
+            tprof = resolve_track_profile(
+                ibt_report["track_name"],
+                ibt_report.get("track_display", ""),
+                t_len,
+                int(ibt_report.get("altitude_m") or 150),
+                t_type,
+            )
             self.mock_state["track_id"] = tprof.track_id
-        if ibt_report.get("track_temp_c"):
+            self.mock_state["track_display_override"] = str(ibt_report.get("track_display") or "")
+            self.mock_state["track_type"] = t_type
+            self.mock_state["track_length_km_override"] = t_len
+        if ibt_report.get("track_temp_c") is not None:
             self.mock_state["track_temp_c"] = float(ibt_report["track_temp_c"])
         if ibt_report.get("track_wetness") is not None:
             self.mock_state["track_wetness"] = int(ibt_report["track_wetness"])
-        if ibt_report.get("measured_fuel_per_lap_liters"):
-            self.mock_state["avg_fuel_per_lap_l"] = float(ibt_report["measured_fuel_per_lap_liters"])
+        self.mock_state["avg_fuel_per_lap_l"] = float(ibt_report.get("measured_fuel_per_lap_liters") or 0.0)
+        self.mock_state["best_lap_seconds"] = float(ibt_report.get("best_lap_seconds") or 0.0)
+        self.mock_state["driver_est_lap_s"] = float(ibt_report.get("driver_est_lap_s") or 0.0)
+        self.mock_state["fuel_max_ltr"] = float(ibt_report.get("fuel_max_ltr") or 0.0)
+        self.mock_state["max_fuel_pct"] = float(ibt_report.get("max_fuel_pct") or 1.0)
+        self.mock_state["official_race_laps"] = int(ibt_report.get("official_race_laps") or 0)
+        self.mock_state["official_race_minutes"] = float(ibt_report.get("official_race_minutes") or 0.0)
+        self.mock_state["driver_passed_tech"] = int(ibt_report.get("driver_passed_tech", 1))
         if ibt_report.get("loaded_setup_name"):
             self.mock_state["loaded_setup_name"] = str(ibt_report["loaded_setup_name"])
         raw_cs = ibt_report.get("raw_car_setup")
@@ -265,10 +587,12 @@ class IRacingConnector:
 
     def update_mock_scenario(self, patch: Dict[str, Any]) -> Dict[str, Any]:
         car_changed = "car_path" in patch and patch["car_path"] != self.mock_state["car_path"]
+        track_changed = "track_id" in patch and patch["track_id"] != self.mock_state["track_id"]
         units_changed = "use_imperial_units" in patch and bool(patch["use_imperial_units"]) != bool(self.mock_state.get("use_imperial_units"))
         for key in (
             "car_path",
             "track_id",
+            "track_type",
             "track_temp_c",
             "air_temp_c",
             "wind_speed_kmh",
@@ -288,13 +612,34 @@ class IRacingConnector:
         if "force_mock" in patch and patch["force_mock"] is not None:
             self.force_mock = bool(patch["force_mock"])
 
-        if car_changed or units_changed or patch.get("reset_garage"):
+        if track_changed:
+            tprof = TRACK_PROFILES.get(self.mock_state["track_id"]) or resolve_track_profile(self.mock_state["track_id"])
+            self.mock_state["track_type"] = "super speedway" if (getattr(tprof, "is_oval", False) and tprof.length_km >= 3.8) else ("medium oval" if getattr(tprof, "is_oval", False) else "road course")
+            self.mock_state["track_display_override"] = ""
+            self.mock_state["track_length_km_override"] = 0.0
+            self.mock_state["avg_fuel_per_lap_l"] = 0.0
+            self.mock_state["best_lap_seconds"] = 0.0
+            self.mock_state["driver_est_lap_s"] = 0.0
+            self.mock_state["official_race_laps"] = 0
+            self.mock_state["official_race_minutes"] = 0.0
+
+        if car_changed:
+            self.mock_state["car_screen_name"] = ""
+            self.mock_state["fuel_max_ltr"] = 0.0
+            self.mock_state["max_fuel_pct"] = 1.0
+            self.mock_state["avg_fuel_per_lap_l"] = 0.0
+            self.mock_state["best_lap_seconds"] = 0.0
+            self.mock_state["driver_est_lap_s"] = 0.0
+
+        if car_changed or track_changed or units_changed or patch.get("reset_garage"):
             fresh = build_mock_garage_setup(
                 self.mock_state["car_path"],
                 bool(self.mock_state.get("use_imperial_units", False)),
+                self.mock_state["track_id"],
             )
             self.mock_state["car_setup"] = fresh
             self.mock_state["baseline_setup"] = copy.deepcopy(fresh)
+            self.mock_state["driver_passed_tech"] = 1
 
         return self.get_session_snapshot()
 
@@ -317,8 +662,6 @@ class IRacingConnector:
                 return True
             if self._ir.is_initialized and not self._ir.is_connected:
                 self._ir.shutdown()
-            # Verificación instantánea (<0.01 ms) del evento de memoria compartida de iRacing en Windows
-            # Evita el bloqueo TCP de 2 segundos de pyirsdk sobre 127.0.0.1:32034 cuando iRacing no está en pista 3D
             if hasattr(ctypes, "windll"):
                 evt = ctypes.windll.kernel32.OpenEventW(0x00100000, False, "Local\\IRSDKDataValidEvent")
                 if not evt:
@@ -329,7 +672,7 @@ class IRacingConnector:
             return False
 
     def _read_full_car_setup_fallback(self) -> Dict[str, Any]:
-        """Respaldo directo sobre mmap en caso de que CarSetup al final del YAML no termine en doble salto de línea."""
+        """Respaldo directo sobre mmap en caso de que CarSetup al final del YAML no termine en doble salto de linea."""
         if self._ir is None or not getattr(self._ir, "_header", None) or not getattr(self._ir, "_shared_mem", None):
             return {}
         try:
@@ -369,6 +712,7 @@ class IRacingConnector:
             self._ir.freeze_var_buffer_latest()
             weekend = self._ir["WeekendInfo"] or {}
             driver_info = self._ir["DriverInfo"] or {}
+            session_info = self._ir["SessionInfo"] or {}
             car_setup = self._read_full_car_setup_fallback()
 
             driver_idx = driver_info.get("DriverCarIdx", 0)
@@ -382,6 +726,18 @@ class IRacingConnector:
             car_path = str(player_driver.get("CarPath") or "dynamic_car")
             car_screen_name = str(player_driver.get("CarScreenName") or car_path)
             loaded_setup_name = os.path.basename(str(driver_info.get("DriverSetupName") or "setup_activo.sto"))
+            driver_passed_tech = driver_info.get("DriverSetupPassedTech")
+
+            driver_est_lap_s = parse_float_from_unit(driver_info.get("DriverCarEstLapTime"), 0.0)
+            if driver_est_lap_s <= 0:
+                driver_est_lap_s = parse_float_from_unit(player_driver.get("CarClassEstLapTime"), 0.0)
+
+            fuel_max_ltr = parse_float_from_unit(driver_info.get("DriverCarFuelMaxLtr"), 0.0)
+            max_fuel_pct = parse_float_from_unit(driver_info.get("DriverCarMaxFuelPct"), 1.0)
+            if max_fuel_pct <= 0:
+                max_fuel_pct = 1.0
+            elif max_fuel_pct > 1.0:
+                max_fuel_pct = max_fuel_pct / 100.0
 
             weekend_opts = weekend.get("WeekendOptions") or {}
             is_fixed = bool(int(weekend_opts.get("IsFixedSetup", 0)))
@@ -389,6 +745,7 @@ class IRacingConnector:
             track_name = str(weekend.get("TrackName") or "track")
             track_display = str(weekend.get("TrackDisplayName") or track_name)
             track_config = str(weekend.get("TrackConfigName") or "")
+            track_type = str(weekend.get("TrackType") or "road course")
             full_track_display = (
                 f"{track_display} ({track_config})"
                 if track_config and track_config.lower() not in track_display.lower()
@@ -397,7 +754,7 @@ class IRacingConnector:
             track_len_km = parse_length_km(weekend.get("TrackLength", "4.5 km"))
             altitude_m = int(round(parse_float_from_unit(weekend.get("TrackAltitude", "150 m"), 150.0)))
 
-            # Capturar baseline cuando cambia carro, pista o archivo .sto cargado
+            # Solo actualizar baseline cuando cambia carro, pista o archivo .sto cargado (y pasa tech o no habia baseline)
             sig = f"{car_path}::{track_name}::{loaded_setup_name}"
             if sig != self._baseline_signature and isinstance(car_setup, dict) and len(car_setup) > 1:
                 self._baseline_signature = sig
@@ -439,9 +796,15 @@ class IRacingConnector:
             )
 
             fuel_level = self._safe_var("FuelLevel")
+            if fuel_level is None or float(fuel_level) <= 0:
+                fuel_raw_cs = find_fuel_raw_in_setup(car_setup)
+                fuel_level = volume_to_liters(fuel_raw_cs) if fuel_raw_cs else 0.0
+
+            best_lap_live = self._safe_var("LapBestLapTime")
+            best_lap_s = round(float(best_lap_live), 2) if isinstance(best_lap_live, (int, float)) and best_lap_live > 15.0 else 0.0
+
             in_garage = bool(self._safe_var("IsInGarage") or not self._safe_var("IsOnTrack"))
 
-            # Controles en vivo a 60 Hz (Blackbox / perillas del volante + presiones frías en SDK)
             live_controls = {
                 "dc_brake_bias": self._safe_var("dcBrakeBias"),
                 "dc_tc": self._safe_var("dcTractionControl"),
@@ -454,7 +817,13 @@ class IRacingConnector:
             }
 
             car_prof = resolve_car_profile(car_path, car_screen_name, car_setup)
-            track_prof = resolve_track_profile(track_name, full_track_display, track_len_km, altitude_m)
+            track_prof = resolve_track_profile(track_name, full_track_display, track_len_km, altitude_m, track_type)
+            is_oval = is_oval_track_type(track_type, track_name, full_track_display) or bool(getattr(track_prof, "is_oval", False))
+            oval_subtype = classify_oval_subtype(track_type, track_len_km) if is_oval else ""
+
+            effective_tank = round(fuel_max_ltr * max_fuel_pct, 1) if fuel_max_ltr > 0 else car_prof.tank_capacity_liters
+            race_fmt = extract_official_race_format(session_info)
+            tech_state = inspect_car_setup_tech_and_heights(car_setup, driver_passed_tech)
 
             return {
                 "source": "iracing_live",
@@ -463,6 +832,8 @@ class IRacingConnector:
                 "is_fixed_setup": is_fixed,
                 "loaded_setup_name": loaded_setup_name,
                 "setup_update_count": int(car_setup.get("UpdateCount", 0)) if isinstance(car_setup, dict) else 0,
+                "race_format": race_fmt,
+                "tech_state": tech_state,
                 "car": {
                     "car_id": car_prof.car_id,
                     "raw_car_path": car_path,
@@ -473,12 +844,21 @@ class IRacingConnector:
                     "has_abs": car_prof.has_abs,
                     "has_tc": car_prof.has_tc,
                     "has_wet_tire_compound": car_prof.has_wet_tire_compound,
+                    "tank_capacity_liters": fuel_max_ltr if fuel_max_ltr > 0 else car_prof.tank_capacity_liters,
+                    "max_fuel_pct": round(max_fuel_pct, 4),
+                    "effective_max_fuel_liters": effective_tank,
+                    "driver_est_lap_s": round(driver_est_lap_s, 2),
+                    "default_series_minutes": int(getattr(car_prof, "default_series_minutes", 30)),
                     "quirks_es": car_prof.quirks_es,
                     "local_sto_files": list_local_sto_files(car_path),
                 },
                 "track": {
                     "track_id": track_prof.track_id,
+                    "raw_track_name": track_name,
                     "name": full_track_display or track_prof.name,
+                    "track_type": track_type,
+                    "is_oval": is_oval,
+                    "oval_subtype": oval_subtype,
                     "length_km": track_len_km,
                     "altitude_m": altitude_m,
                     "downforce_level": track_prof.downforce_level,
@@ -498,7 +878,13 @@ class IRacingConnector:
                     "track_wetness_label": WETNESS_LABELS_ES.get(wetness, "Seco"),
                     "precipitation_pct": precip_pct,
                 },
-                "telemetry": self._extract_tire_and_fuel_telemetry(car_setup, fuel_level, 0.0, live_controls),
+                "telemetry": self._extract_tire_and_fuel_telemetry(
+                    car_setup,
+                    fuel_level,
+                    0.0,
+                    live_controls,
+                    best_lap_s=best_lap_s,
+                ),
                 "live_controls": live_controls,
                 "raw_car_setup": car_setup if isinstance(car_setup, dict) else {},
                 "baseline_car_setup": self.baseline_car_setup or car_setup,
@@ -516,13 +902,41 @@ class IRacingConnector:
 
     def _read_mock_session(self) -> Dict[str, Any]:
         st = self.mock_state
-        car_prof = resolve_car_profile(st["car_path"], "", st["car_setup"])
-        track_prof = TRACK_PROFILES.get(st["track_id"]) or resolve_track_profile(st["track_id"])
-        wetness = int(st.get("track_wetness", 1))
         car_setup = copy.deepcopy(st["car_setup"])
+        car_prof = resolve_car_profile(st["car_path"], st.get("car_screen_name", ""), car_setup)
+        track_type = str(st.get("track_type") or "road course")
+        t_len_override = float(st.get("track_length_km_override") or 0.0)
+        track_prof = TRACK_PROFILES.get(st["track_id"]) or resolve_track_profile(
+            st["track_id"],
+            st.get("track_display_override", ""),
+            t_len_override if t_len_override > 0 else 4.5,
+            150,
+            track_type,
+        )
+        wetness = int(st.get("track_wetness", 1))
+        track_len_km = t_len_override if t_len_override > 0 else track_prof.length_km
 
-        fuel_raw = (car_setup.get("Chassis") or {}).get("Rear", {}).get("FuelLevel", "35.0 L")
+        is_oval = is_oval_track_type(track_type, st["track_id"], st.get("track_display_override", "")) or bool(getattr(track_prof, "is_oval", False))
+        oval_subtype = classify_oval_subtype(track_type, track_len_km) if is_oval else ""
+
+        fuel_raw = find_fuel_raw_in_setup(car_setup) or "35.0 L"
         fuel_liters = volume_to_liters(fuel_raw)
+
+        fuel_max_ltr = float(st.get("fuel_max_ltr") or 0.0) or car_prof.tank_capacity_liters
+        max_fuel_pct = float(st.get("max_fuel_pct") or 1.0)
+        if max_fuel_pct <= 0:
+            max_fuel_pct = 1.0
+        effective_tank = round(fuel_max_ltr * max_fuel_pct, 1)
+
+        off_laps = int(st.get("official_race_laps") or 0)
+        off_mins = float(st.get("official_race_minutes") or 0.0)
+        race_fmt = {
+            "official_race_laps": off_laps,
+            "official_race_minutes": off_mins,
+            "current_session_type": "Race" if (off_laps > 0 or off_mins > 0) else "Practice",
+            "has_official_race": bool(off_laps > 0 or off_mins > 0),
+        }
+        tech_state = inspect_car_setup_tech_and_heights(car_setup, st.get("driver_passed_tech", 1))
 
         return {
             "source": "simulator",
@@ -532,23 +946,34 @@ class IRacingConnector:
             "use_imperial_units": bool(st.get("use_imperial_units", False)),
             "loaded_setup_name": str(st.get("loaded_setup_name", "baseline.sto")),
             "setup_update_count": int(car_setup.get("UpdateCount", 1)),
+            "race_format": race_fmt,
+            "tech_state": tech_state,
             "car": {
                 "car_id": car_prof.car_id,
                 "raw_car_path": st["car_path"],
-                "name": car_prof.name,
+                "name": st.get("car_screen_name") or car_prof.name,
                 "category": car_prof.category,
                 "layout": car_prof.layout,
                 "has_aero": car_prof.has_aero,
                 "has_abs": car_prof.has_abs,
                 "has_tc": car_prof.has_tc,
                 "has_wet_tire_compound": car_prof.has_wet_tire_compound,
+                "tank_capacity_liters": fuel_max_ltr,
+                "max_fuel_pct": round(max_fuel_pct, 4),
+                "effective_max_fuel_liters": effective_tank,
+                "driver_est_lap_s": round(float(st.get("driver_est_lap_s") or 0.0), 2),
+                "default_series_minutes": int(getattr(car_prof, "default_series_minutes", 30)),
                 "quirks_es": car_prof.quirks_es,
                 "local_sto_files": list_local_sto_files(st["car_path"]),
             },
             "track": {
                 "track_id": track_prof.track_id,
-                "name": track_prof.name,
-                "length_km": track_prof.length_km,
+                "raw_track_name": st["track_id"],
+                "name": st.get("track_display_override") or track_prof.name,
+                "track_type": track_type,
+                "is_oval": is_oval,
+                "oval_subtype": oval_subtype,
+                "length_km": track_len_km,
                 "altitude_m": track_prof.altitude_m,
                 "downforce_level": track_prof.downforce_level,
                 "kerb_severity": track_prof.kerb_severity,
@@ -572,6 +997,7 @@ class IRacingConnector:
                 fuel_liters,
                 float(st.get("avg_fuel_per_lap_l", 0.0)),
                 {},
+                best_lap_s=float(st.get("best_lap_seconds") or 0.0),
             ),
             "live_controls": {},
             "raw_car_setup": car_setup,
@@ -584,6 +1010,7 @@ class IRacingConnector:
         fuel_level_liters: Optional[float],
         measured_fuel_per_lap: float,
         live_controls: Dict[str, Any],
+        best_lap_s: float = 0.0,
     ) -> Dict[str, Any]:
         corners = {}
         live_cold_map = {
@@ -628,5 +1055,6 @@ class IRacingConnector:
         return {
             "fuel_level_liters": round(float(fuel_level_liters or 0.0), 1),
             "measured_fuel_per_lap_liters": round(measured_fuel_per_lap, 2),
+            "best_lap_seconds": round(float(best_lap_s or 0.0), 2),
             "tires": corners,
         }

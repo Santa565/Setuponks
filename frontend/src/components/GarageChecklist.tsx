@@ -14,6 +14,8 @@ interface Props {
   loadedSetupName: string;
   isSimulator: boolean;
   isFixedSetup: boolean;
+  techPassed?: boolean;
+  techFailures?: string[];
   checklist: ChecklistItem[];
   stoStatus: StoStatus;
   onMockApply: (itemId: string) => void;
@@ -26,6 +28,8 @@ export const GarageChecklist: React.FC<Props> = ({
   loadedSetupName,
   isSimulator,
   isFixedSetup,
+  techPassed = true,
+  techFailures = [],
   checklist,
   stoStatus,
   onMockApply,
@@ -55,8 +59,10 @@ export const GarageChecklist: React.FC<Props> = ({
       {/* Cabecera corta y directa */}
       <div className="card-header" style={{ marginBottom: 10 }}>
         <div>
-          <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#e6e8ec' }}>
-            {pendingItems.length === 0
+          <div style={{ fontSize: '0.94rem', fontWeight: 700, color: !techPassed ? '#f2dad8' : '#e6e8ec' }}>
+            {!techPassed
+              ? 'Inspeccion tecnica fallida — corrige las alturas marcadas en rojo'
+              : pendingItems.length === 0
               ? 'Garaje listo para salir a pista'
               : `${pendingItems.length} ${pendingItems.length === 1 ? 'ajuste por mover' : 'ajustes por mover'} en el garaje`}
           </div>
@@ -91,7 +97,7 @@ export const GarageChecklist: React.FC<Props> = ({
       </div>
 
       {/* Lista ultra limpia: 1 sola fila por ajuste, sin párrafos debajo */}
-      {pendingItems.length === 0 ? (
+      {pendingItems.length === 0 && techPassed ? (
         <div
           style={{
             background: '#17231c',
@@ -117,6 +123,23 @@ export const GarageChecklist: React.FC<Props> = ({
             <Save size={14} />
             {saving ? 'Guardando...' : 'Guardar setup para este carro y pista'}
           </button>
+        </div>
+      ) : pendingItems.length === 0 && !techPassed ? (
+        <div
+          style={{
+            background: '#281616',
+            border: '1px solid #8c3732',
+            borderRadius: 6,
+            padding: '16px',
+            color: '#f2dad8',
+          }}
+        >
+          <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>
+            Inspeccion tecnica no superada en iRacing
+          </div>
+          <div style={{ fontSize: '0.77rem', color: '#e8c5c2', marginTop: 4 }}>
+            {techFailures.join(' ') || 'Revisa la altura de marcha estatica o el asiento del muelle en el garaje.'}
+          </div>
         </div>
       ) : (
         <div className="checklist-rows">
