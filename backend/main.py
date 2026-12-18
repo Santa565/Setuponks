@@ -34,7 +34,7 @@ from sto_manager import StoVaultManager
 from updater import ReleaseUpdater
 from window_watcher import WindowFocusWatcher
 
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.5.2"
 TERMS_VERSION = "1.0"
 
 
@@ -76,6 +76,7 @@ class ComfortUpdatePayload(BaseModel):
     race_minutes: Optional[int] = None
     use_official_race_duration: Optional[bool] = None
     formation_lap: Optional[bool] = None
+    respect_sto_chassis: Optional[bool] = None
     active_symptoms: Optional[List[str]] = None
 
 
@@ -116,6 +117,10 @@ class SaveStoPayload(BaseModel):
 
 class StoAutoTogglePayload(BaseModel):
     enabled: bool
+
+
+class ActivateStoPayload(BaseModel):
+    filename: str
 
 
 class LocalIbtPayload(BaseModel):
@@ -159,7 +164,7 @@ class AppStateManager:
         try:
             raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
             c = raw.get("comfort") or {}
-            for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "use_official_race_duration", "formation_lap"):
+            for k in ("balance_style", "kerb_absorption", "brake_stability", "session_goal", "race_minutes", "use_official_race_duration", "formation_lap", "respect_sto_chassis"):
                 if k in c:
                     setattr(self.comfort, k, c[k])
             if "auto_inject_sto" in raw:
@@ -183,6 +188,7 @@ class AppStateManager:
                     "race_minutes": self.comfort.race_minutes,
                     "use_official_race_duration": self.comfort.use_official_race_duration,
                     "formation_lap": self.comfort.formation_lap,
+                    "respect_sto_chassis": self.comfort.respect_sto_chassis,
                 },
                 "auto_inject_sto": self.sto_vault.auto_inject_enabled,
                 "driver_profile": self.driver_profile,
@@ -584,6 +590,24 @@ async def upload_external_sto(
         balance_style=manager.comfort.balance_style,
     )
     return {"result": res, "state": manager.build_full_payload()}
+
+
+@app.post("/api/sto/activate")
+def activate_sto_for_race(payload: ActivateStoPayload) -> Dict[str, Any]:
+    snap = manager.connector.get_session_snapshot()
+    res = manager.sto_vault.activate_existing_sto_for_race(
+        car_path=snap["car"]["raw_car_path"],
+        track_id=snap["track"]["track_id"],
+        source_filename=payload.filename,
+    )
+    return {"result": res, "state": manager.build_full_payload()}
+
+
+@app.post("/api/sto/open-folder")
+def open_sto_folder() -> Dict[str, Any]:
+    snap = manager.connector.get_session_snapshot()
+    res = manager.sto_vault.open_car_setuponks_folder(snap["car"]["raw_car_path"])
+    return {"result": res}
 
 
 @app.post("/api/ibt/analyze-local")

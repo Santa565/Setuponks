@@ -689,6 +689,124 @@ def test_garage61_cup_camber_tech_failure_and_asymmetric_perch_fix():
     assert float(by_id["brake_bias"]["recommended_value"].replace("%", "")) >= 48.0
 
 
+def test_repeated_live_apply_never_climbs_and_respect_sto_chassis():
+    """
+    Reproduce el bug reportado en v1.5.1 donde al pulsar Aplicar en iRacing los objetivos seguian subiendo sin fin:
+    1) Simula _read_live_iracing() a lo largo de multiples clics de Aplicar (UpdateCount 1 -> 15, DriverSetupIsModified 0 -> 1,
+       e incluso cambio de etiqueta a 'modificado a partir de nurburgring_combined') verificando que los objetivos
+       permanecen 100% FIJOS y pasan a 'matched' al aplicarlos.
+    2) Verifica que `respect_sto_chassis=True` (para .sto subidos) respeta el chasis y solo ajusta clima/gasolina.
+    """
+    import copy
+    from iracing_connector import IRacingConnector
+
+    live_setup = {
+        "UpdateCount": 1,
+        "Tires": {
+            "TireType": {"TireType": "Seco"},
+            "LeftFront": {"StartingPressure": "162 kPa"},
+            "RightFront": {"StartingPressure": "162 kPa"},
+            "LeftRear": {"StartingPressure": "162 kPa"},
+            "RightRear": {"StartingPressure": "162 kPa"},
+        },
+        "Chassis": {
+            "Front": {"ArbSetting": 2, "ToeIn": "-2.1 mm", "FuelLevel": "45.0 L"},
+            "LeftFront": {"RideHeight": "76.2 mm", "SpringPerchOffset": "0.50 mm", "Camber": "-4.3°"},
+            "RightFront": {"RideHeight": "76.2 mm", "SpringPerchOffset": "0.50 mm", "Camber": "-4.3°"},
+            "LeftRear": {"RideHeight": "110.5 mm", "SpringPerchOffset": "-0.25 mm", "Camber": "-3.8°", "ToeIn": "+1.5 mm"},
+            "RightRear": {"RideHeight": "110.5 mm", "SpringPerchOffset": "-0.25 mm", "Camber": "-3.8°", "ToeIn": "+1.5 mm"},
+            "InCarDials": {"AbsSetting": "2 (ABS)", "TcSetting": "1 (TC)", "ThrottleSetting": "2 (ATH)", "BrakePressureBias": "50.0%"},
+            "Rear": {"ArbSetting": 6, "WingAngle": 5},
+        },
+    }
+
+    class FakeIRSDK:
+        is_initialized = True
+        is_connected = True
+        _header = True
+        _shared_mem = True
+
+        def __init__(self):
+            self.data = {
+                "WeekendInfo": {
+                    "TrackName": "nurburgring combined",
+                    "TrackDisplayName": "Gesamtstrecke 24h",
+                    "TrackType": "road course",
+                    "TrackLength": "25.38 km",
+                    "TrackAltitude": "620 m",
+                    "TrackSurfaceTemp": "24.4 C",
+                    "WeekendOptions": {"IsFixedSetup": 0},
+                },
+                "DriverInfo": {
+                    "DriverCarIdx": 0,
+                    "DriverSetupName": "idéntico a nurburgring_combined",
+                    "DriverSetupIsModified": 0,
+                    "DriverSetupLoadTypeName": "iracing",
+                    "DriverSetupPassedTech": 1,
+                    "DriverCarFuelMaxLtr": 110.0,
+                    "DriverCarMaxFuelPct": 1.0,
+                    "DriverCarEstLapTime": 489.6,
+                    "Drivers": [{"CarIdx": 0, "CarPath": "porsche9922cup", "CarScreenName": "Porsche 911 Cup (992.2)"}],
+                },
+                "SessionInfo": {"Sessions": [{"SessionType": "Race", "SessionLaps": "3", "SessionTime": "unlimited"}]},
+                "CarSetup": copy.deepcopy(live_setup),
+                "TrackTempCrew": 24.4,
+                "IsInGarage": 1,
+            }
+
+        def freeze_var_buffer_latest(self):
+            pass
+
+        def __getitem__(self, key):
+            return self.data.get(key)
+
+    conn = IRacingConnector()
+    fake_ir = FakeIRSDK()
+    conn._ir = fake_ir
+    engine = SetupEngineerEngine()
+    comfort = DriverComfortProfile(balance_style="esports", brake_stability="trail_rotation")
+
+    snap0 = conn._read_live_iracing()
+    assert snap0 is not None
+    plan0 = engine.generate_plan(snap0, comfort)
+    initial_targets = {i["id"]: i["recommended_value"] for i in plan0["checklist"]}
+
+    # Simular que el piloto modifica uno por uno los parametros y pulsa Aplicar en cada paso
+    for step_idx, item in enumerate(plan0["checklist"], start=2):
+        # Aplicar valor recomendado en CarSetup real
+        all_paths = [item["setup_path"]] + list(item.get("secondary_setup_paths") or [])
+        for p in all_paths:
+            node = fake_ir.data["CarSetup"]
+            for seg in p[:-1]:
+                node = node[seg]
+            node[p[-1]] = item["mock_apply_value"]
+
+        fake_ir.data["CarSetup"]["UpdateCount"] = step_idx
+        fake_ir.data["DriverInfo"]["DriverSetupIsModified"] = 1
+        fake_ir.data["DriverInfo"]["DriverSetupName"] = "modificado a partir de nurburgring_combined"
+
+        snap_step = conn._read_live_iracing()
+        assert snap_step is not None
+        plan_step = engine.generate_plan(snap_step, comfort)
+        curr_targets = {i["id"]: i["recommended_value"] for i in plan_step["checklist"]}
+
+        # NINGUN valor objetivo puede cambiar ni subir infinitamente al pulsar Aplicar!
+        assert curr_targets == initial_targets, f"Objetivo cambio tras Aplicar #{step_idx}: {curr_targets} vs {initial_targets}"
+
+    final_snap = conn._read_live_iracing()
+    assert final_snap is not None
+    final_plan = engine.generate_plan(final_snap, comfort)
+    assert final_plan["matched_count"] == final_plan["total_count"]
+    assert final_plan["comfort_score"] == 100
+
+    # Validar modo Carga Rapida `respect_sto_chassis=True`: respeta chasis (convergencias, barras, aleron) tal cual
+    respect_comfort = DriverComfortProfile(balance_style="esports", respect_sto_chassis=True)
+    plan_respect = engine.generate_plan(snap0, respect_comfort)
+    by_resp = {i["id"]: i for i in plan_respect["checklist"]}
+    for chassis_key in ("front_toe", "rear_toe", "front_arb", "rear_arb", "rear_wing", "brake_bias"):
+        assert by_resp[chassis_key]["status"] == "matched", f"{chassis_key} no debio alterarse con respect_sto_chassis=True"
+
+
 def test_window_focus_and_restore_default_state():
     r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
     assert r1["window"]["target_view"] == "overlay"

@@ -111,6 +111,7 @@ export interface SavedComboProfile {
   race_minutes: number;
   use_official_race_duration?: boolean;
   formation_lap: boolean;
+  respect_sto_chassis?: boolean;
   active_symptoms: string[];
   saved_track_temp_c: number;
   saved_is_wet: boolean;
@@ -208,6 +209,7 @@ export interface AppState {
     race_minutes: number;
     use_official_race_duration?: boolean;
     formation_lap: boolean;
+    respect_sto_chassis?: boolean;
     active_symptoms: string[];
   };
   driver_profile: DriverProfile;

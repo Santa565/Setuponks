@@ -2,7 +2,7 @@
   "name": "setuponks",
   "productName": "Setuponks",
   "private": true,
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Setuponks — Ingeniero de Pista Inteligente y Asistente de Setups en Vivo para iRacing",
   "author": "Santa565",
   "main": "electron/main.cjs",

@@ -128,6 +128,19 @@ export async function uploadExternalStoFile(file: File): Promise<{
   return res.json();
 }
 
+export function activateExistingSto(filename: string): Promise<{
+  result: { ok: boolean; message: string; filename?: string };
+  state: AppState;
+}> {
+  return postJson('/api/sto/activate', { filename });
+}
+
+export function openStoFolderInExplorer(): Promise<{
+  result: { ok: boolean; path: string; message: string };
+}> {
+  return postJson('/api/sto/open-folder', {});
+}
+
 export function analyzeLocalIbt(full_path: string): Promise<{ report: IbtReport; state: AppState }> {
   return postJson('/api/ibt/analyze-local', { full_path, apply_to_setup: true });
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   ArrowRight,
@@ -6,8 +6,15 @@ import {
   ChevronDown,
   ChevronUp,
   Save,
+  Upload,
+  FolderOpen,
 } from 'lucide-react';
-import { ChecklistItem, StoStatus } from '../types';
+import {
+  activateExistingSto,
+  openStoFolderInExplorer,
+  uploadExternalStoFile,
+} from '../api';
+import { AppState, ChecklistItem, StoStatus } from '../types';
 
 interface Props {
   recommendedBaseSto: string;
@@ -18,9 +25,13 @@ interface Props {
   techFailures?: string[];
   checklist: ChecklistItem[];
   stoStatus: StoStatus;
+  localStoFiles?: string[];
+  respectStoChassis?: boolean;
   onMockApply: (itemId: string) => void;
   onReanchorBaseline: () => void;
   onSaveCombo: () => Promise<string>;
+  onUpdateComfort: (patch: Record<string, unknown>) => void;
+  onStateChange: (next: AppState) => void;
 }
 
 export const GarageChecklist: React.FC<Props> = ({
@@ -32,13 +43,56 @@ export const GarageChecklist: React.FC<Props> = ({
   techFailures = [],
   checklist,
   stoStatus,
+  localStoFiles = [],
+  respectStoChassis = false,
   onMockApply,
   onReanchorBaseline,
   onSaveCombo,
+  onUpdateComfort,
+  onStateChange,
 }) => {
   const [showCompleted, setShowCompleted] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [saveMsg, setSaveMsg] = useState<string>('');
+  const [selectedExistingSto, setSelectedExistingSto] = useState<string>('');
+  const stoFileInputRef = useRef<HTMLInputElement>(null);
+
+  const availableStoOptions = Array.from(
+    new Set([
+      ...stoStatus.vault_entries_for_car.map((v) => v.filename),
+      ...localStoFiles,
+    ]),
+  );
+
+  const handleQuickStoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const res = await uploadExternalStoFile(file);
+    onStateChange(res.state);
+    if (res.result.ok) {
+      onUpdateComfort({ respect_sto_chassis: true });
+    }
+    setSaveMsg(res.result.message);
+    setTimeout(() => setSaveMsg(''), 6500);
+    e.target.value = '';
+  };
+
+  const handleActivateSelectedSto = async () => {
+    if (!selectedExistingSto) return;
+    const res = await activateExistingSto(selectedExistingSto);
+    onStateChange(res.state);
+    if (res.result.ok) {
+      onUpdateComfort({ respect_sto_chassis: true });
+    }
+    setSaveMsg(res.result.message);
+    setTimeout(() => setSaveMsg(''), 6500);
+  };
+
+  const handleOpenFolder = async () => {
+    const res = await openStoFolderInExplorer();
+    setSaveMsg(res.result.message);
+    setTimeout(() => setSaveMsg(''), 4500);
+  };
 
   const pendingItems = checklist.filter((c) => c.status !== 'matched');
   const completedItems = checklist.filter((c) => c.status === 'matched');
@@ -56,6 +110,105 @@ export const GarageChecklist: React.FC<Props> = ({
 
   return (
     <div className="card">
+      {/* Barra de Carga Rapida de Archivo .sto (evita mover 15 parametros uno por uno) */}
+      {!isFixedSetup && (
+        <div
+          style={{
+            background: '#13161b',
+            border: '1px solid #2b313c',
+            borderRadius: 6,
+            padding: '11px 13px',
+            marginBottom: 12,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontSize: '0.83rem', fontWeight: 700, color: '#e6e8ec' }}>
+                Carga rapida de archivo Setup (.sto) directo a iRacing
+              </div>
+              <div style={{ fontSize: '0.73rem', color: '#9ba1ad' }}>
+                Sube o arrastra un <code>.sto</code> y abrelo en <strong>Mis reglajes &gt; !_Setuponks</strong> sin mover todo uno por uno.
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                className="btn btn-emerald btn-sm"
+                onClick={() => stoFileInputRef.current?.click()}
+                title="Copia un archivo .sto directo a Mis reglajes > !_Setuponks para abrirlo en 1 clic dentro de iRacing"
+              >
+                <Upload size={13} />
+                Subir .sto al Juego
+              </button>
+              <input
+                ref={stoFileInputRef}
+                type="file"
+                accept=".sto"
+                style={{ display: 'none' }}
+                onChange={handleQuickStoUpload}
+              />
+
+              <button
+                className="btn btn-sm"
+                onClick={handleOpenFolder}
+                title="Abrir carpeta Documents/iRacing/setups del carro actual para compartir o pegar archivos .sto"
+              >
+                <FolderOpen size={13} />
+                Carpeta !_Setuponks
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <label
+              style={{
+                fontSize: '0.75rem',
+                color: respectStoChassis ? '#9ec4ac' : '#cbd5e1',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={respectStoChassis}
+                onChange={(e) => onUpdateComfort({ respect_sto_chassis: e.target.checked })}
+              />
+              Respetar chasis de mi .sto cargado (ajustar solo gasolina, presiones del clima e inspeccion)
+            </label>
+
+            {availableStoOptions.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <select
+                  className="select-field"
+                  style={{ padding: '4px 8px', fontSize: '0.74rem', maxWidth: 220 }}
+                  value={selectedExistingSto}
+                  onChange={(e) => setSelectedExistingSto(e.target.value)}
+                >
+                  <option value="">Elegir .sto guardado ({availableStoOptions.length})...</option>
+                  {availableStoOptions.map((fn) => (
+                    <option key={fn} value={fn}>
+                      {fn}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-sm btn-primary"
+                  disabled={!selectedExistingSto}
+                  onClick={handleActivateSelectedSto}
+                >
+                  Enviar al Juego
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Cabecera corta y directa */}
       <div className="card-header" style={{ marginBottom: 10 }}>
         <div>

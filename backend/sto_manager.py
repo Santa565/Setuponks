@@ -48,6 +48,51 @@ class StoVaultManager:
         self.auto_inject_enabled: bool = True
         self._last_injected_signature: str = ""
         self.last_inject_result: Optional[Dict[str, Any]] = None
+        self._seed_bundled_presets()
+
+    def _seed_bundled_presets(self) -> None:
+        """Importa automaticamente cualquier setup .sto pre-incluido en `preset_stos/<car_path>/`."""
+        candidates = [Path(__file__).resolve().parent / "preset_stos"]
+        if getattr(sys, "frozen", False):
+            exe_dir = Path(sys.executable).resolve().parent
+            candidates.append(exe_dir / "preset_stos")
+            candidates.append(exe_dir.parent / "preset_stos")
+        preset_root = next((c for c in candidates if c.exists() and c.is_dir()), None)
+        if not preset_root:
+            return
+        entries = self._load_index()
+        changed = False
+        for car_sub in preset_root.iterdir():
+            if not car_sub.is_dir():
+                continue
+            car_path = car_sub.name
+            vault_car_dir = get_vault_root() / sanitize_filename(car_path)
+            vault_car_dir.mkdir(parents=True, exist_ok=True)
+            for sto_file in car_sub.glob("*.sto"):
+                if any(e.get("car_path") == car_path and e.get("filename") == sto_file.name for e in entries):
+                    continue
+                dest_v = vault_car_dir / sto_file.name
+                try:
+                    shutil.copy2(sto_file, dest_v)
+                    low = sto_file.stem.lower()
+                    b_style = "esports" if "esport" in low else ("safe" if "seguro" in low or "safe" in low else "balanced")
+                    t_id = sto_file.stem.split("_")[1].lower() if "_" in sto_file.stem else "track"
+                    entries.append({
+                        "car_path": car_path,
+                        "track_id": t_id,
+                        "track_name": t_id,
+                        "track_temp_c": 26.0,
+                        "is_wet": "wet" in low or "lluvia" in low,
+                        "balance_style": b_style,
+                        "filename": sto_file.name,
+                        "vault_path": str(dest_v),
+                        "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    })
+                    changed = True
+                except OSError:
+                    pass
+        if changed:
+            self._save_index(entries)
 
     def _index_file(self) -> Path:
         return get_vault_root() / "vault_index.json"
@@ -198,12 +243,20 @@ class StoVaultManager:
         vault_file_path = vault_car_dir / sto_filename
         vault_file_path.write_bytes(file_bytes)
 
-        # Subir también directo a la carpeta de iRacing si existe Documents/iRacing/setups
+        # Subir tambien directo a la carpeta de iRacing en !_Setuponks (tanto con su nombre como PARA_ESTA_CARRERA_<pista>.sto)
         car_dir = get_iracing_setups_root() / car_path
         target_game_dir = car_dir / "!_Setuponks"
         target_game_dir.mkdir(parents=True, exist_ok=True)
         target_game_path = target_game_dir / sto_filename
         target_game_path.write_bytes(file_bytes)
+
+        quick_name = f"PARA_ESTA_CARRERA_{sanitize_filename(track_id or track_name)[:22]}.sto"
+        quick_game_path = target_game_dir / quick_name
+        try:
+            quick_game_path.write_bytes(file_bytes)
+        except OSError:
+            quick_name = sto_filename
+            quick_game_path = target_game_path
 
         entries = self._load_index()
         entries = [e for e in entries if not (e.get("car_path") == car_path and e.get("filename") == sto_filename)]
@@ -222,17 +275,82 @@ class StoVaultManager:
 
         self.last_inject_result = {
             "ok": True,
-            "filename": sto_filename,
-            "game_relative_path": f"!_Setuponks/{sto_filename}",
-            "full_path": str(target_game_path),
-            "reason": "Importado y copiado automáticamente a la carpeta My Setups de iRacing.",
+            "filename": quick_name,
+            "source_filename": sto_filename,
+            "game_relative_path": f"!_Setuponks/{quick_name}",
+            "full_path": str(quick_game_path),
+            "reason": f"Listo para cargar en 1 clic: Mis reglajes > !_Setuponks > {quick_name}",
         }
         return {
             "ok": True,
-            "filename": sto_filename,
-            "full_path": str(target_game_path),
-            "message": f"Listo en iRacing: My Setups -> !_Setuponks -> {sto_filename}",
+            "filename": quick_name,
+            "full_path": str(quick_game_path),
+            "message": f"Instalado en iRacing: abre Mis reglajes > !_Setuponks > {quick_name}",
         }
+
+    def activate_existing_sto_for_race(
+        self,
+        car_path: str,
+        track_id: str,
+        source_filename: str,
+    ) -> Dict[str, Any]:
+        """Copia un .sto de la Boveda o de la carpeta local del carro como `!_Setuponks/PARA_ESTA_CARRERA_<pista>.sto`."""
+        if not car_path or not source_filename:
+            return {"ok": False, "message": "Selecciona un archivo .sto valido."}
+        car_dir = get_iracing_setups_root() / car_path
+        src_candidates: List[Path] = []
+        for e in self._load_index():
+            if e.get("car_path") == car_path and e.get("filename") == source_filename:
+                vp = Path(str(e.get("vault_path", "")))
+                if vp.exists():
+                    src_candidates.append(vp)
+        local_rel = car_dir / source_filename
+        if local_rel.exists():
+            src_candidates.append(local_rel)
+        if not src_candidates and car_dir.exists():
+            for p in car_dir.rglob("*.sto"):
+                if p.name == os.path.basename(source_filename):
+                    src_candidates.append(p)
+                    break
+        if not src_candidates:
+            return {"ok": False, "message": f"No se encontro {source_filename} en disco."}
+
+        src = src_candidates[0]
+        target_dir = car_dir / "!_Setuponks"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        dest_name = f"PARA_ESTA_CARRERA_{sanitize_filename(track_id)[:22]}.sto"
+        dest = target_dir / dest_name
+        try:
+            if src.resolve() != dest.resolve():
+                shutil.copy2(src, dest)
+            self.last_inject_result = {
+                "ok": True,
+                "filename": dest_name,
+                "source_filename": src.name,
+                "game_relative_path": f"!_Setuponks/{dest_name}",
+                "full_path": str(dest),
+                "reason": f"Activado desde {src.name} para abrir en 1 clic.",
+            }
+            return {
+                "ok": True,
+                "filename": dest_name,
+                "full_path": str(dest),
+                "message": f"Listo en iRacing: abre Mis reglajes > !_Setuponks > {dest_name}",
+            }
+        except OSError as exc:
+            return {"ok": False, "message": f"No se pudo copiar el setup: {exc}"}
+
+    def open_car_setuponks_folder(self, car_path: str) -> Dict[str, Any]:
+        """Abre la subcarpeta `Documents/iRacing/setups/<car_path>/!_Setuponks` en el Explorador de Windows."""
+        base = get_iracing_setups_root()
+        target = (base / car_path / "!_Setuponks") if car_path else base
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            if hasattr(os, "startfile"):
+                os.startfile(str(target))  # type: ignore[attr-defined]
+            return {"ok": True, "path": str(target), "message": f"Carpeta abierta: {target}"}
+        except OSError as exc:
+            return {"ok": False, "path": str(target), "message": f"Ruta: {target} ({exc})"}
 
     def find_best_vault_entry(
         self,

@@ -88,6 +88,7 @@ class DriverComfortProfile:
     race_minutes: int = 25
     use_official_race_duration: bool = True
     formation_lap: bool = True
+    respect_sto_chassis: bool = False
     active_symptoms: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -507,6 +508,19 @@ class SetupEngineerEngine:
         is_esports = comfort.balance_style in ("esports", "agile")
         is_safe = comfort.balance_style == "safe"
 
+        loaded_name_low = str(snapshot.get("loaded_setup_name") or "").lower()
+        auto_matched_sto = (
+            ("setuponks_" in loaded_name_low or "para_esta_carrera_" in loaded_name_low)
+            and (
+                (is_esports and "esport" in loaded_name_low)
+                or (is_safe and ("seguro" in loaded_name_low or "safe" in loaded_name_low))
+                or ((not is_esports and not is_safe) and ("balance" in loaded_name_low or "_bal" in loaded_name_low))
+            )
+        )
+        preserve_chassis = bool(comfort.respect_sto_chassis) or auto_matched_sto
+        eff_safe = is_safe and not preserve_chassis
+        eff_esports = is_esports and not preserve_chassis
+
         is_wet = wetness >= 4 and not is_oval
         alerts: List[Dict[str, str]] = []
         checklist: List[Dict[str, Any]] = []
@@ -910,14 +924,15 @@ class SetupEngineerEngine:
             anchor_bb = parse_float_from_unit(base_bb_raw, car.base_brake_bias)
 
             bb_delta = 0.0
-            if is_safe:
-                bb_delta += 0.6
-            elif is_esports:
-                bb_delta -= 1.0
-            if comfort.brake_stability == "high_stability":
-                bb_delta += 0.4
-            elif comfort.brake_stability == "trail_rotation":
-                bb_delta -= 0.4
+            if not preserve_chassis:
+                if eff_safe:
+                    bb_delta += 0.6
+                elif eff_esports:
+                    bb_delta -= 1.0
+                if comfort.brake_stability == "high_stability":
+                    bb_delta += 0.4
+                elif comfort.brake_stability == "trail_rotation":
+                    bb_delta -= 0.4
             if is_wet:
                 bb_delta += -0.4 if car.has_abs else 0.8
             if "entry_oversteer" in symptoms:
@@ -964,9 +979,9 @@ class SetupEngineerEngine:
             tc_suffix = tc_suffix_match.group(1) if tc_suffix_match else ""
             base_tc = int(round(parse_float_from_unit(get_value_at_path(base_setup, tc_path), 4)))
             tc_delta = 0
-            if is_safe:
+            if eff_safe:
                 tc_delta += 1
-            elif is_esports:
+            elif eff_esports:
                 tc_delta -= 2
             if is_wet:
                 tc_delta += 2
@@ -1006,7 +1021,7 @@ class SetupEngineerEngine:
             tc2_suffix_m = re.search(r"(\s*\([^)]+\))", raw_tc2_str)
             tc2_suffix = tc2_suffix_m.group(1) if tc2_suffix_m else ""
             base_tc2 = int(round(parse_float_from_unit(get_value_at_path(base_setup, tc2_path), 4)))
-            tc2_delta = (1 if is_safe else (-2 if is_esports else 0)) + (2 if is_wet else 0) + (1 if "exit_oversteer" in symptoms else 0)
+            tc2_delta = (1 if eff_safe else (-2 if eff_esports else 0)) + (2 if is_wet else 0) + (1 if "exit_oversteer" in symptoms else 0)
             target_tc2 = max(1, min(10, base_tc2 + tc2_delta))
             curr_tc2 = int(round(parse_float_from_unit(tc2_curr, base_tc2)))
             tc2_ok = curr_tc2 == target_tc2
@@ -1038,9 +1053,9 @@ class SetupEngineerEngine:
             curr_thr = int(round(parse_float_from_unit(thr_curr, base_thr)))
             if "ath" in raw_thr_str.lower() or car.car_id == "porsche9922cup":
                 # Manual 992.2 Cup p.18: 1 (ATH) progresivo para traccion/lluvia, 2 (ATH) lineal directo
-                target_thr = 1 if (is_safe or is_wet or "exit_oversteer" in symptoms) else 2
+                target_thr = base_thr if (preserve_chassis and not is_wet and "exit_oversteer" not in symptoms) else (1 if (eff_safe or is_wet or "exit_oversteer" in symptoms) else 2)
             else:
-                thr_delta = (1 if (is_safe or is_wet) else (-1 if is_esports else 0))
+                thr_delta = (1 if (eff_safe or is_wet) else (-1 if eff_esports else 0))
                 target_thr = max(1, min(5, base_thr + thr_delta))
             thr_ok = curr_thr == target_thr
             checklist.append({
@@ -1067,7 +1082,7 @@ class SetupEngineerEngine:
             abs_suffix = abs_suffix_match.group(1) if abs_suffix_match else ""
             base_abs = int(round(parse_float_from_unit(get_value_at_path(base_setup, abs_path), 4)))
             abs_delta = (
-                (1 if (is_safe or comfort.brake_stability == "high_stability") else (-1 if is_esports else 0))
+                (0 if preserve_chassis else (1 if (eff_safe or comfort.brake_stability == "high_stability") else (-1 if eff_esports else 0)))
                 + (2 if is_wet else 0)
                 + (1 if "brake_lockup" in symptoms else 0)
             )
@@ -1110,9 +1125,9 @@ class SetupEngineerEngine:
                 base_lr_w = parse_float_from_unit(get_value_at_path(base_setup, lr_wedge_path) or lr_wedge_curr, 0.0)
                 curr_lr_w = parse_float_from_unit(curr_w_str, base_lr_w)
                 delta_mm_w = 0.0
-                if is_safe:
+                if eff_safe:
                     delta_mm_w -= 2.0
-                elif is_esports:
+                elif eff_esports:
                     delta_mm_w += 3.0
                 if "entry_oversteer" in symptoms or "exit_oversteer" in symptoms:
                     delta_mm_w -= 2.0
@@ -1154,9 +1169,9 @@ class SetupEngineerEngine:
                 base_cw = parse_float_from_unit(get_value_at_path(base_setup, cw_path) or cw_curr, 54.5)
                 curr_cw = parse_float_from_unit(cw_curr, base_cw)
                 cw_delta = 0.0
-                if is_safe:
+                if eff_safe:
                     cw_delta += 0.5
-                elif is_esports:
+                elif eff_esports:
                     cw_delta -= 0.6
                 if "entry_oversteer" in symptoms or "exit_oversteer" in symptoms:
                     cw_delta += 0.4
@@ -1184,7 +1199,7 @@ class SetupEngineerEngine:
             if wj_path is not None:
                 base_wj = int(round(parse_float_from_unit(get_value_at_path(base_setup, wj_path) or wj_curr, 0)))
                 curr_wj = int(round(parse_float_from_unit(wj_curr, base_wj)))
-                wj_delta = (-1 if is_safe else (2 if is_esports else 0))
+                wj_delta = (-1 if eff_safe else (2 if eff_esports else 0))
                 if "mid_understeer" in symptoms or "entry_understeer" in symptoms:
                     wj_delta += 1
                 if "exit_oversteer" in symptoms or "entry_oversteer" in symptoms:
@@ -1216,15 +1231,15 @@ class SetupEngineerEngine:
 
             farb_delta = 0
             rarb_delta = 0
-            if is_safe:
+            if eff_safe:
                 if not is_wet:
                     farb_delta += 1
                 rarb_delta -= 1
-            elif is_esports:
+            elif eff_esports:
                 farb_delta -= 1
                 if not is_wet:
                     rarb_delta += 2
-            if comfort.kerb_absorption == "soft" or "kerb_bounce" in symptoms:
+            if (not preserve_chassis and comfort.kerb_absorption == "soft") or "kerb_bounce" in symptoms:
                 farb_delta -= 1
                 rarb_delta -= 1
             if is_wet:
@@ -1349,9 +1364,9 @@ class SetupEngineerEngine:
                     curr_ftoe = parse_float_from_unit(ftoe_curr, base_ftoe)
                     ftoe_step = 0.2 if per_wheel_f else 0.3
                     ftoe_delta = 0.0
-                    if is_safe:
+                    if eff_safe:
                         ftoe_delta += ftoe_step
-                    elif is_esports:
+                    elif eff_esports:
                         ftoe_delta -= ftoe_step * 1.35
                     if "entry_understeer" in symptoms:
                         ftoe_delta -= ftoe_step
@@ -1399,9 +1414,9 @@ class SetupEngineerEngine:
                     base_rtoe = parse_float_from_unit(get_value_at_path(base_setup, rtoe_path) or rtoe_curr, 1.0)
                     curr_rtoe = parse_float_from_unit(rtoe_curr, base_rtoe)
                     rtoe_delta = 0.0
-                    if is_safe or is_wet:
+                    if eff_safe or is_wet:
                         rtoe_delta += 0.3
-                    elif is_esports:
+                    elif eff_esports:
                         rtoe_delta -= 0.3
                     if "exit_oversteer" in symptoms or "entry_oversteer" in symptoms:
                         rtoe_delta += 0.3
@@ -1455,11 +1470,11 @@ class SetupEngineerEngine:
                     base_fls = int(round(parse_float_from_unit(get_value_at_path(base_setup, fls_path) or fls_curr, 5)))
                     curr_fls = int(round(parse_float_from_unit(fls_curr, base_fls)))
                     fls_delta = 0
-                    if comfort.kerb_absorption == "soft" or "kerb_bounce" in symptoms or is_wet:
+                    if (not preserve_chassis and comfort.kerb_absorption == "soft") or "kerb_bounce" in symptoms or is_wet:
                         fls_delta -= 2
-                    elif is_safe:
+                    elif eff_safe:
                         fls_delta += 1
-                    elif is_esports:
+                    elif eff_esports:
                         fls_delta -= 2
                     if "entry_understeer" in symptoms:
                         fls_delta -= 1
@@ -1514,9 +1529,9 @@ class SetupEngineerEngine:
                     base_rls = int(round(parse_float_from_unit(get_value_at_path(base_setup, rls_path) or rls_curr, 6)))
                     curr_rls = int(round(parse_float_from_unit(rls_curr, base_rls)))
                     rls_delta = 0
-                    if is_safe:
+                    if eff_safe:
                         rls_delta += 2
-                    elif is_esports:
+                    elif eff_esports:
                         rls_delta -= 2
                     if "entry_oversteer" in symptoms:
                         rls_delta += 2
@@ -1578,9 +1593,9 @@ class SetupEngineerEngine:
                 base_d = parse_float_from_unit(base_diff_raw, 65.0)
                 curr_d = parse_float_from_unit(curr_diff_raw, base_d)
                 d_steps = 0
-                if is_safe:
+                if eff_safe:
                     d_steps += 2
-                elif is_esports:
+                elif eff_esports:
                     d_steps -= 3
                 if is_wet:
                     d_steps -= 3
@@ -1724,8 +1739,8 @@ class SetupEngineerEngine:
                 curr_f_raw = str(f_use_curr)
                 f_is_in = "in" in curr_f_raw.lower() and "min" not in curr_f_raw.lower()
 
-                desired_f_rh_delta_mm = 0.25 if is_safe else (-0.25 if is_esports else 0.0)
-                if track.bumpiness == "bumpy" or "kerb_bounce" in symptoms or is_wet:
+                desired_f_rh_delta_mm = 0.25 if eff_safe else (-0.25 if eff_esports else 0.0)
+                if (not preserve_chassis and track.bumpiness == "bumpy") or "kerb_bounce" in symptoms or is_wet:
                     desired_f_rh_delta_mm += 0.75
                 # Jamas permitir que el delta deseado baje la altura predicha por debajo del piso seguro legal
                 if pred_front_rh is not None and safe_front_floor > 0:
@@ -1845,11 +1860,11 @@ class SetupEngineerEngine:
 
                 # Delta deseado de ALTURA FISICA TRASERA (positivo = mas rake / rotacion; negativo = menos rake / mas plantado)
                 desired_rh_delta_mm = 0.0
-                if is_safe:
+                if eff_safe:
                     desired_rh_delta_mm = -1.5 if r_kind != "perch" else 0.35
-                elif is_esports:
+                elif eff_esports:
                     desired_rh_delta_mm = 3.0 if r_kind != "perch" else 1.5
-                if track.bumpiness == "bumpy" or "kerb_bounce" in symptoms:
+                if (not preserve_chassis and track.bumpiness == "bumpy") or "kerb_bounce" in symptoms:
                     desired_rh_delta_mm += 1.5 if r_kind != "perch" else 0.6
                 if is_wet:
                     desired_rh_delta_mm += 2.5 if r_kind != "perch" else 0.9
@@ -2040,13 +2055,13 @@ class SetupEngineerEngine:
                 key_low_w = wing_path[-1].lower() if wing_path else ""
 
                 if key_low_w == "rearwingposition":
-                    target_w = float(2 if (is_safe or is_wet) else 1)
+                    target_w = base_w if (preserve_chassis and not is_wet) else float(2 if (eff_safe or is_wet) else 1)
                 elif is_oval:
                     # En Superspeedway / IndyCar (ej. -6.00 deg): Safe suma +0.50 deg de apoyo, Esports resta -0.50 deg para velocidad punta
-                    w_delta = (0.5 if is_safe else (-0.5 if is_esports else 0.0)) + (-0.5 if "slow_straights" in symptoms else 0.0)
+                    w_delta = (0.5 if eff_safe else (-0.5 if eff_esports else 0.0)) + (-0.5 if "slow_straights" in symptoms else 0.0)
                     target_w = round(base_w + w_delta, max(1, dec_places))
                 else:
-                    if has_real_setup and is_live_iracing:
+                    if has_real_setup and (is_live_iracing or preserve_chassis):
                         w_delta = 0.0
                     elif has_real_setup and snapshot.get("loaded_setup_name", "") not in ("baseline_26c.sto", "baseline.sto"):
                         w_delta = 0.0
@@ -2054,11 +2069,11 @@ class SetupEngineerEngine:
                         df_map = {"ultra_low": -3.0, "low": -1.0, "medium": 1.0, "high": 3.0}
                         w_delta = df_map.get(track.downforce_level, 0.0)
 
-                    if is_safe:
+                    if eff_safe:
                         w_delta += 1.0
-                    elif is_esports and track.downforce_level != "ultra_low":
+                    elif eff_esports and track.downforce_level != "ultra_low":
                         w_delta -= 2.0 if track.downforce_level in ("medium", "high") else 1.0
-                    elif is_esports and track.downforce_level == "ultra_low":
+                    elif eff_esports and track.downforce_level == "ultra_low":
                         w_delta -= 1.0
                     if track.altitude_m >= 600 and not is_live_iracing and not has_real_setup:
                         w_delta += 1.0

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Check, Maximize2, Thermometer, CloudRain } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Check, Maximize2, Thermometer, CloudRain, Upload, Save } from 'lucide-react';
+import { saveCurrentComboSetup, updateComfort, uploadExternalStoFile } from '../api';
 import { AppState } from '../types';
 
 interface Props {
@@ -7,6 +8,7 @@ interface Props {
   onExpandDashboard: () => void;
   onMockApply: (itemId: string) => void;
   onQuickBalance: (style: 'safe' | 'balanced' | 'esports') => void;
+  onStateChange: (next: AppState) => void;
 }
 
 export const OverlayView: React.FC<Props> = ({
@@ -14,10 +16,35 @@ export const OverlayView: React.FC<Props> = ({
   onExpandDashboard,
   onMockApply,
   onQuickBalance,
+  onStateChange,
 }) => {
   const [showCompleted, setShowCompleted] = useState(false);
+  const [quickStoMsg, setQuickStoMsg] = useState<string>('');
+  const overlayStoRef = useRef<HTMLInputElement>(null);
   const { session, plan, comfort, sto_status } = state;
   const isSimulator = session.source === 'simulator';
+
+  const handleOverlayStoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const res = await uploadExternalStoFile(file);
+    if (res.result.ok) {
+      const next = await updateComfort({ respect_sto_chassis: true });
+      onStateChange(next);
+    } else {
+      onStateChange(res.state);
+    }
+    setQuickStoMsg(res.result.message);
+    setTimeout(() => setQuickStoMsg(''), 6000);
+    e.target.value = '';
+  };
+
+  const handleOverlaySaveSto = async () => {
+    const res = await saveCurrentComboSetup();
+    onStateChange(res.state);
+    setQuickStoMsg(res.result.message);
+    setTimeout(() => setQuickStoMsg(''), 5000);
+  };
 
   const pendingItems = plan.checklist.filter((c) => c.status !== 'matched');
   const completedItems = plan.checklist.filter((c) => c.status === 'matched');
@@ -146,36 +173,74 @@ export const OverlayView: React.FC<Props> = ({
           padding: '6px 12px',
           borderBottom: '1px solid #262b33',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
+          gap: 5,
           fontSize: '0.71rem',
           background: '#14171c',
           color: '#9ba1ad',
         }}
       >
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {sto_status.last_inject?.ok
-            ? `My Setups: ${sto_status.last_inject.game_relative_path}`
-            : 'Ajusta y pulsa APPLY en el garaje:'}
-        </span>
-        <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-          <button
-            className="btn btn-sm"
-            style={{ padding: '2px 7px', fontSize: '0.68rem' }}
-            onClick={() => setShowCompleted(!showCompleted)}
-          >
-            {showCompleted ? 'Ocultar Aplicados' : `Aplicados (${completedItems.length})`}
-          </button>
-          {isSimulator && pendingItems.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
             <button
               className="btn btn-sm btn-emerald"
               style={{ padding: '2px 7px', fontSize: '0.68rem' }}
-              onClick={() => onMockApply('all')}
+              title="Subir archivo .sto directo a Mis reglajes > !_Setuponks"
+              onClick={() => overlayStoRef.current?.click()}
             >
-              Apply
+              <Upload size={11} />
+              Subir .sto
             </button>
-          )}
+            <input
+              ref={overlayStoRef}
+              type="file"
+              accept=".sto"
+              style={{ display: 'none' }}
+              onChange={handleOverlayStoUpload}
+            />
+            <button
+              className="btn btn-sm"
+              style={{ padding: '2px 7px', fontSize: '0.68rem' }}
+              title="Guardar setup actual de iRacing como archivo .sto listo"
+              onClick={handleOverlaySaveSto}
+            >
+              <Save size={11} />
+              Guardar .sto
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+            <button
+              className="btn btn-sm"
+              style={{ padding: '2px 7px', fontSize: '0.68rem' }}
+              onClick={() => setShowCompleted(!showCompleted)}
+            >
+              {showCompleted ? 'Ocultar' : `Listos (${completedItems.length})`}
+            </button>
+            {isSimulator && pendingItems.length > 0 && (
+              <button
+                className="btn btn-sm btn-emerald"
+                style={{ padding: '2px 7px', fontSize: '0.68rem' }}
+                onClick={() => onMockApply('all')}
+              >
+                Apply
+              </button>
+            )}
+          </div>
         </div>
+        {(quickStoMsg || sto_status.last_inject?.ok) && (
+          <div
+            className="mono"
+            style={{
+              fontSize: '0.67rem',
+              color: quickStoMsg ? '#9ec4ac' : '#9ba1ad',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {quickStoMsg || `My Setups: ${sto_status.last_inject?.game_relative_path}`}
+          </div>
+        )}
       </div>
 
       <div className="overlay-list overlay-no-drag">

@@ -20,6 +20,8 @@ import {
   updateComfort,
   updateMockScenario,
   updateWindowMode,
+  uploadAndAnalyzeIbtFile,
+  uploadExternalStoFile,
 } from './api';
 import { ComfortAndFeedback } from './components/ComfortAndFeedback';
 import { GarageChecklist } from './components/GarageChecklist';
@@ -42,6 +44,7 @@ export const App: React.FC = () => {
   const [showSimLab, setShowSimLab] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [dropBannerMsg, setDropBannerMsg] = useState<string>('');
 
   useEffect(() => {
     fetchCatalog().then(setCatalog).catch(console.error);
@@ -146,10 +149,37 @@ export const App: React.FC = () => {
     await saveCarTrackNote(state.session.car.car_id, state.session.track.track_id, note);
   };
 
+  const handleGlobalFileDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const low = file.name.toLowerCase();
+    if (low.endsWith('.sto')) {
+      const res = await uploadExternalStoFile(file);
+      if (res.result.ok) {
+        setState(await updateComfort({ respect_sto_chassis: true }));
+      } else {
+        setState(res.state);
+      }
+      setDropBannerMsg(res.result.message);
+      setTimeout(() => setDropBannerMsg(''), 7000);
+    } else if (low.endsWith('.ibt')) {
+      const res = await uploadAndAnalyzeIbtFile(file);
+      setState(res.state);
+      setDropBannerMsg(
+        res.report.ok
+          ? `Telemetria ${file.name} analizada y aplicada.`
+          : res.report.message || 'No se pudo analizar el archivo .ibt',
+      );
+      setTimeout(() => setDropBannerMsg(''), 6000);
+    }
+  };
+
   if (isOverlayView) {
     return (
       <OverlayView
         state={state}
+        onStateChange={setState}
         onExpandDashboard={() => {
           if (state.window.simulated_iracing_focus) {
             handleToggleSimulatedGameFocus(false);
@@ -186,7 +216,11 @@ export const App: React.FC = () => {
   const needsOnboarding = !state.driver_profile?.accepted_terms || !state.driver_profile?.name;
 
   return (
-    <div className="dashboard-shell">
+    <div
+      className="dashboard-shell"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleGlobalFileDrop}
+    >
       {(needsOnboarding || showProfileModal) && (
         <WelcomeModal
           profile={state.driver_profile}
@@ -205,7 +239,7 @@ export const App: React.FC = () => {
             <Activity size={18} color="#9ba1ad" />
             <span>SETUPONKS</span>
             <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>
-              v1.5.1
+              v1.5.2
             </span>
           </div>
 
@@ -286,6 +320,23 @@ export const App: React.FC = () => {
       </header>
 
       <UpdateBanner updateInfo={state.update_info} />
+
+      {dropBannerMsg && (
+        <div
+          style={{
+            background: '#17231c',
+            border: '1px solid #2c4a37',
+            borderRadius: 6,
+            padding: '10px 14px',
+            marginBottom: 10,
+            fontSize: '0.8rem',
+            fontWeight: 600,
+            color: '#9ec4ac',
+          }}
+        >
+          {dropBannerMsg}
+        </div>
+      )}
 
       {!isLive && showSimLab && (
         <SimulatorDrawer state={state} catalog={catalog} onUpdateMock={handleUpdateMock} />
@@ -463,9 +514,13 @@ export const App: React.FC = () => {
             techFailures={plan.tech_failures_es || []}
             checklist={plan.checklist}
             stoStatus={state.sto_status}
+            localStoFiles={session.car.local_sto_files}
+            respectStoChassis={Boolean(state.comfort.respect_sto_chassis)}
             onMockApply={handleMockApply}
             onReanchorBaseline={handleReanchor}
             onSaveCombo={handleSaveCombo}
+            onUpdateComfort={handleUpdateComfort}
+            onStateChange={setState}
           />
         </div>
       )}

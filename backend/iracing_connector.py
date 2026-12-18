@@ -517,6 +517,8 @@ class IRacingConnector:
         self.force_mock: bool = False
 
         self._baseline_signature: str = ""
+        self._last_was_modified: bool = False
+        self._last_setup_without_uc: Dict[str, Any] = {}
         self.baseline_car_setup: Dict[str, Any] = {}
 
         default_mock = build_mock_garage_setup("ferrari296gt3", False, "spa")
@@ -552,6 +554,7 @@ class IRacingConnector:
 
     def reset_live_baseline_to_current(self) -> None:
         self._baseline_signature = ""
+        self._last_was_modified = False
 
     def load_ibt_into_simulator(self, ibt_report: Dict[str, Any]) -> Dict[str, Any]:
         """Carga los datos reales completos de un archivo .ibt en el Simulador."""
@@ -732,9 +735,18 @@ class IRacingConnector:
 
             car_path = str(player_driver.get("CarPath") or "dynamic_car")
             car_screen_name = str(player_driver.get("CarScreenName") or car_path)
-            raw_driver_setup_name = str(driver_info.get("DriverSetupName") or "setup_activo.sto")
-            loaded_setup_name = os.path.basename(raw_driver_setup_name)
-            driver_setup_modified = int(driver_info.get("DriverSetupModified") or 0)
+            raw_driver_setup_name = str(driver_info.get("DriverSetupName") or "setup_activo.sto").strip()
+            clean_setup_origin = re.sub(
+                r"^(?:modificado a partir de|id[eé]ntico a|modified from|identical to)\s+",
+                "",
+                raw_driver_setup_name,
+                flags=re.IGNORECASE,
+            ).strip()
+            loaded_setup_name = os.path.basename(clean_setup_origin or raw_driver_setup_name)
+            load_type_name = str(driver_info.get("DriverSetupLoadTypeName") or "").strip().lower()
+            raw_is_mod = driver_info.get("DriverSetupIsModified")
+            # Si la llave no existe en YAML, asumir True para JAMAS re-anclar la base en bucle al pulsar Aplicar
+            is_setup_modified = bool(int(raw_is_mod)) if raw_is_mod is not None else True
             driver_passed_tech = driver_info.get("DriverSetupPassedTech")
 
             driver_est_lap_s = parse_float_from_unit(driver_info.get("DriverCarEstLapTime"), 0.0)
@@ -763,11 +775,20 @@ class IRacingConnector:
             track_len_km = parse_length_km(weekend.get("TrackLength", "4.5 km"))
             altitude_m = int(round(parse_float_from_unit(weekend.get("TrackAltitude", "150 m"), 150.0)))
 
-            # Actualizar baseline cuando cambia carro, pista o ruta completa de .sto, o si el usuario acaba de abrir un .sto limpio sin modificar
-            sig = f"{car_path}::{track_name}::{raw_driver_setup_name}"
-            if isinstance(car_setup, dict) and len(car_setup) > 1 and (sig != self._baseline_signature or driver_setup_modified == 0):
-                self._baseline_signature = sig
-                self.baseline_car_setup = copy.deepcopy(car_setup)
+            # CONGELAR BASELINE: solo capturar nueva base cuando cambia (carro, pista, origen de .sto)
+            # o cuando el usuario pulsa 'Revertir' en el garaje (transicion 1 -> 0 con cambio real de valores).
+            # Jamas sobrescribir la base al pulsar 'Aplicar' (UpdateCount sube, DriverSetupIsModified = 1).
+            sig = f"{car_path}::{track_name}::{load_type_name}::{clean_setup_origin.lower()}"
+            curr_no_uc = {k: v for k, v in car_setup.items() if k != "UpdateCount"} if isinstance(car_setup, dict) else {}
+            values_changed_since_last = curr_no_uc != self._last_setup_without_uc
+            reverted_in_garage = self._last_was_modified and (not is_setup_modified) and values_changed_since_last
+
+            if isinstance(car_setup, dict) and len(car_setup) > 1:
+                if sig != self._baseline_signature or not self.baseline_car_setup or reverted_in_garage:
+                    self._baseline_signature = sig
+                    self.baseline_car_setup = copy.deepcopy(car_setup)
+                self._last_was_modified = is_setup_modified
+                self._last_setup_without_uc = copy.deepcopy(curr_no_uc)
 
             track_temp = self._safe_var("TrackTempCrew") or self._safe_var("TrackTemp")
             if track_temp is None or track_temp <= 0:
