@@ -614,6 +614,79 @@ def test_all_real_ibt_combinations_safe_vs_esports_differentiation():
     assert len(seen_combos) >= 12
 
 
+def test_garage61_cup_camber_tech_failure_and_asymmetric_perch_fix():
+    """
+    Reproduce las 2 capturas reales de Briseno en Porsche 992.2 Cup @ Nurburgring Combined con setup Garage 61:
+    1) Caida trasera -4.1° (Izq) y -4.3° (Der) supera el limite legal de -4.0°: Setuponks debe marcar
+       tech_inspection_passed=False aunque DriverSetupPassedTech aun sea 1 en YAML antes de pulsar Aplicar,
+       y recomendar -3.9° (Esports/Neutro) o -3.8° (Safe) igualando ambos lados.
+    2) Asiento delantero asimetrico (Izq 0.00 mm / Der -1.00 mm) jamas debe mostrar '0.00 mm -> 0.00 mm | Bajar +0.00 mm',
+       sino mostrar 'Izq 0.00 mm / Der -1.00 mm' e indicar igualar ambos lados.
+    3) Brake Bias en 992.2 Cup nunca baja de 48.0%.
+    """
+    from iracing_connector import inspect_car_setup_tech_and_heights
+
+    engine = SetupEngineerEngine()
+    g61_setup = {
+        "UpdateCount": 14,
+        "Tires": {
+            "TireType": {"TireType": "Seco"},
+            "LeftFront": {"StartingPressure": "159 kPa"},
+            "RightFront": {"StartingPressure": "159 kPa"},
+            "LeftRear": {"StartingPressure": "159 kPa"},
+            "RightRear": {"StartingPressure": "159 kPa"},
+        },
+        "Chassis": {
+            "Front": {"ArbSetting": 1, "ToeIn": "-2.6 mm", "FuelLevel": "56.0 L"},
+            "LeftFront": {"RideHeight": "75.8 mm", "SpringPerchOffset": "0.00 mm", "Camber": "-4.4°"},
+            "RightFront": {"RideHeight": "76.0 mm", "SpringPerchOffset": "-1.00 mm", "Camber": "-4.5°"},
+            "LeftRear": {"RideHeight": "109.3 mm", "SpringPerchOffset": "-0.75 mm", "Camber": "-4.1°", "ToeIn": "+1.4 mm"},
+            "RightRear": {"RideHeight": "109.3 mm", "SpringPerchOffset": "-0.75 mm", "Camber": "-4.3°", "ToeIn": "+1.4 mm"},
+            "InCarDials": {"AbsSetting": "1 (ABS)", "TcSetting": "1 (TC)", "ThrottleSetting": "2 (ATH)", "BrakePressureBias": "48.7%"},
+            "Rear": {"ArbSetting": 6, "WingAngle": 3},
+        },
+    }
+    # Incluso con driver_passed_tech=1 (cuando iRacing bloquea Aplicar antes de refrescar YAML), el guardian de angulos lo detecta!
+    tech_st = inspect_car_setup_tech_and_heights(g61_setup, driver_passed_tech=1)
+    assert tech_st["cambers_deg"]["LeftRear"] == -4.1
+    assert tech_st["cambers_deg"]["RightRear"] == -4.3
+
+    snap = {
+        "source": "iracing_live",
+        "is_fixed_setup": False,
+        "race_format": {"official_race_laps": 3, "official_race_minutes": 0.0, "has_official_race": True},
+        "tech_state": tech_st,
+        "car": {
+            "raw_car_path": "porsche9922cup",
+            "name": "Porsche 911 Cup (992.2)",
+            "tank_capacity_liters": 110.0,
+            "max_fuel_pct": 1.0,
+            "effective_max_fuel_liters": 110.0,
+            "driver_est_lap_s": 489.6,
+        },
+        "track": {"track_id": "nurburgring_combined", "name": "Gesamtstrecke 24h", "length_km": 25.378, "altitude_m": 620},
+        "conditions": {"track_temp_c": 25.6, "wind_speed_kmh": 5.0, "track_wetness": 1},
+        "telemetry": {"tires": {}, "fuel_level_liters": 56.0, "measured_fuel_per_lap_liters": 13.13},
+        "live_controls": {},
+        "raw_car_setup": g61_setup,
+        "baseline_car_setup": g61_setup,
+    }
+    plan_esp = engine.generate_plan(snap, DriverComfortProfile(balance_style="esports", brake_stability="trail_rotation"))
+    assert plan_esp["tech_inspection_passed"] is False
+    assert plan_esp["comfort_score"] <= 42
+    assert any(a["severity"] == "tech_error" and "caida trasera" in a["detail"].lower() for a in plan_esp["alerts"])
+
+    by_id = {i["id"]: i for i in plan_esp["checklist"]}
+    assert "rear_camber" in by_id
+    assert by_id["rear_camber"]["priority"] == "critical"
+    assert by_id["rear_camber"]["recommended_value"] == "-3.9°"
+    assert "Izq -4.1° / Der -4.3°" in by_id["rear_camber"]["current_value"]
+
+    assert "+0.00" not in by_id["front_ride_height"]["action_es"]
+    assert "Izq 0.00 mm / Der -1.00 mm" in by_id["front_ride_height"]["current_value"]
+    assert float(by_id["brake_bias"]["recommended_value"].replace("%", "")) >= 48.0
+
+
 def test_window_focus_and_restore_default_state():
     r1 = client.post("/api/window-mode", json={"preference": "auto", "simulated_iracing_focus": True}).json()
     assert r1["window"]["target_view"] == "overlay"

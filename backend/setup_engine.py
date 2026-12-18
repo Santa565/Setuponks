@@ -368,6 +368,46 @@ def build_numeric_action_label(curr_num: float, target_num: float, unit_suffix: 
     return f"Bajar {val_str}{unit_suffix}"
 
 
+def resolve_pair_display_and_action(
+    raw_setup: Dict[str, Any],
+    primary_raw: str,
+    primary_val: float,
+    sibling_paths: List[List[str]],
+    target_val: float,
+    target_str: str,
+    tolerance: float,
+    unit_suffix: str,
+    decimals: int = 1,
+) -> Tuple[str, str]:
+    if not sibling_paths:
+        return primary_raw, build_numeric_action_label(primary_val, target_val, unit_suffix, decimals)
+    sib_raw_obj = get_value_at_path(raw_setup, sibling_paths[0])
+    if sib_raw_obj is None:
+        return primary_raw, build_numeric_action_label(primary_val, target_val, unit_suffix, decimals)
+    sib_raw = str(sib_raw_obj)
+    sib_val = parse_float_from_unit(sib_raw, primary_val)
+    p_ok = abs(primary_val - target_val) <= tolerance
+    s_ok = abs(sib_val - target_val) <= tolerance
+    asym = abs(primary_val - sib_val) > tolerance
+    disp_curr = f"Izq {primary_raw} / Der {sib_raw}" if asym else primary_raw
+    if p_ok and not s_ok:
+        return disp_curr, f"Igualar Der: {build_numeric_action_label(sib_val, target_val, unit_suffix, decimals)}"
+    if s_ok and not p_ok:
+        return disp_curr, f"Igualar Izq: {build_numeric_action_label(primary_val, target_val, unit_suffix, decimals)}"
+    if asym:
+        return disp_curr, f"Igualar ambos a {target_str}"
+    return disp_curr, build_numeric_action_label(primary_val, target_val, unit_suffix, decimals)
+
+
+def _format_angle_deg(val: float, template_raw: str, decimals: int = 1) -> Tuple[str, str]:
+    txt = str(template_raw or "-3.5°").strip()
+    if "°" in txt:
+        return f"{val:.{decimals}f}°", "°"
+    if "grado" in txt.lower():
+        return f"{val:.{decimals}f} grados", " grados"
+    return f"{val:.{decimals}f} deg", " deg"
+
+
 def estimate_lap_time_seconds(
     car: CarProfile,
     track: TrackProfile,
@@ -887,7 +927,7 @@ class SetupEngineerEngine:
             if "brake_lockup" in symptoms:
                 bb_delta += 0.4 if car.has_abs else -0.4
 
-            target_bb = round(anchor_bb + bb_delta, 1)
+            target_bb = round(max(car.min_brake_bias, min(car.max_brake_bias, anchor_bb + bb_delta)), 1)
             if isinstance(live_bb, (int, float)) and 30.0 <= float(live_bb) <= 85.0:
                 curr_bb_val = round(float(live_bb), 1)
                 curr_bb_str = f"{curr_bb_val:.1f}%"
@@ -1274,14 +1314,21 @@ class SetupEngineerEngine:
                     ftoe_ok = abs(curr_ftoe - target_ftoe) <= 0.12 and sib_ok_f
                     plus_ft = "+" if (target_ftoe > 0 and str(ftoe_curr).strip().startswith("+")) else ""
                     target_ftoe_str = f"{plus_ft}{target_ftoe:.1f} mm" if has_dec_ft else f"{plus_ft}{int(round(target_ftoe))} mm"
+                    disp_ftoe, act_ftoe = (
+                        (str(ftoe_curr), "Listo")
+                        if ftoe_ok
+                        else resolve_pair_display_and_action(
+                            raw_setup, str(ftoe_curr), curr_ftoe, ftoe_siblings, target_ftoe, target_ftoe_str, 0.12, " mm", 1 if has_dec_ft else 0
+                        )
+                    )
                     checklist.append({
                         "id": "front_toe",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(ftoe_path, "CHASIS › Parte Delantera", len(ftoe_siblings) > 0),
                         "parameter_es": "Convergencia delantera (Toe-In)",
-                        "current_value": str(ftoe_curr),
+                        "current_value": disp_ftoe,
                         "recommended_value": target_ftoe_str,
-                        "action_es": "Listo" if ftoe_ok else build_numeric_action_label(curr_ftoe, target_ftoe, " mm", 1 if has_dec_ft else 0),
+                        "action_es": act_ftoe,
                         "mock_apply_value": target_ftoe_str,
                         "setup_path": ftoe_path,
                         "secondary_setup_paths": ftoe_siblings,
@@ -1312,14 +1359,21 @@ class SetupEngineerEngine:
                     rtoe_ok = abs(curr_rtoe - target_rtoe) <= 0.12 and sib_ok_r
                     plus_rt = "+" if (target_rtoe >= 0 and str(rtoe_curr).strip().startswith("+")) else ""
                     target_rtoe_str = f"{plus_rt}{target_rtoe:.1f} mm" if has_dec_rt else f"{plus_rt}{int(round(target_rtoe))} mm"
+                    disp_rtoe, act_rtoe = (
+                        (str(rtoe_curr), "Listo")
+                        if rtoe_ok
+                        else resolve_pair_display_and_action(
+                            raw_setup, str(rtoe_curr), curr_rtoe, rtoe_siblings, target_rtoe, target_rtoe_str, 0.12, " mm", 1 if has_dec_rt else 0
+                        )
+                    )
                     checklist.append({
                         "id": "rear_toe",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(rtoe_path, "CHASIS › Trasera", len(rtoe_siblings) > 0),
                         "parameter_es": "Convergencia trasera (Toe-In)",
-                        "current_value": str(rtoe_curr),
+                        "current_value": disp_rtoe,
                         "recommended_value": target_rtoe_str,
-                        "action_es": "Listo" if rtoe_ok else build_numeric_action_label(curr_rtoe, target_rtoe, " mm", 1 if has_dec_rt else 0),
+                        "action_es": act_rtoe,
                         "mock_apply_value": target_rtoe_str,
                         "setup_path": rtoe_path,
                         "secondary_setup_paths": rtoe_siblings,
@@ -1358,14 +1412,21 @@ class SetupEngineerEngine:
                         for sp in fls_siblings
                     )
                     fls_ok = (curr_fls == target_fls) and sib_ok_fls
+                    disp_fls, act_fls = (
+                        (str(fls_curr), "Listo")
+                        if fls_ok
+                        else resolve_pair_display_and_action(
+                            raw_setup, str(fls_curr), float(curr_fls), fls_siblings, float(target_fls), target_fls_str, 0.4, fls_unit, 0
+                        )
+                    )
                     checklist.append({
                         "id": "front_ls_comp",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(fls_path, "AMORTIGUADORES › Delanteros", len(fls_siblings) > 0),
                         "parameter_es": "Compresión a baja velocidad (Delantera)",
-                        "current_value": str(fls_curr),
+                        "current_value": disp_fls,
                         "recommended_value": target_fls_str,
-                        "action_es": "Listo" if fls_ok else build_numeric_action_label(curr_fls, target_fls, fls_unit, 0),
+                        "action_es": act_fls,
                         "mock_apply_value": target_fls_str,
                         "setup_path": fls_path,
                         "secondary_setup_paths": fls_siblings,
@@ -1402,14 +1463,21 @@ class SetupEngineerEngine:
                         for sp in rls_siblings
                     )
                     rls_ok = (curr_rls == target_rls) and sib_ok_rls
+                    disp_rls, act_rls = (
+                        (str(rls_curr), "Listo")
+                        if rls_ok
+                        else resolve_pair_display_and_action(
+                            raw_setup, str(rls_curr), float(curr_rls), rls_siblings, float(target_rls), target_rls_str, 0.4, rls_unit, 0
+                        )
+                    )
                     checklist.append({
                         "id": "rear_ls_rbd",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(rls_path, "AMORTIGUADORES › Traseros", len(rls_siblings) > 0),
                         "parameter_es": "Extensión (Rebound) a baja velocidad (Trasera)",
-                        "current_value": str(rls_curr),
+                        "current_value": disp_rls,
                         "recommended_value": target_rls_str,
-                        "action_es": "Listo" if rls_ok else build_numeric_action_label(curr_rls, target_rls, rls_unit, 0),
+                        "action_es": act_rls,
                         "mock_apply_value": target_rls_str,
                         "setup_path": rls_path,
                         "secondary_setup_paths": rls_siblings,
@@ -1479,6 +1547,7 @@ class SetupEngineerEngine:
         )
 
         ride_heights_mm: Dict[str, float] = dict(tech_state.get("ride_heights_mm") or {})
+        cambers_deg: Dict[str, float] = dict(tech_state.get("cambers_deg") or {})
         too_low_locs = list(tech_state.get("too_low_locations") or [])
         too_high_locs = list(tech_state.get("too_high_locations") or [])
         sdk_passed_tech = bool(tech_state.get("sdk_passed_tech", True))
@@ -1488,6 +1557,11 @@ class SetupEngineerEngine:
         curr_front_rh_mm = min(front_rh_candidates) if front_rh_candidates else None
         curr_rear_rh_mm = min(rear_rh_candidates) if rear_rh_candidates else None
 
+        front_cambers = [v for k, v in cambers_deg.items() if k in ("Front", "LeftFront", "RightFront")]
+        rear_cambers = [v for k, v in cambers_deg.items() if k in ("Rear", "LeftRear", "RightRear")]
+        worst_front_camber = min(front_cambers) if front_cambers else None
+        worst_rear_camber = min(rear_cambers) if rear_cambers else None
+
         front_too_low_live = (
             any(loc in ("Front", "LeftFront", "RightFront") for loc in too_low_locs)
             or (not is_oval and legal_min_front_rh > 0 and curr_front_rh_mm is not None and curr_front_rh_mm < (legal_min_front_rh - 0.05))
@@ -1496,7 +1570,28 @@ class SetupEngineerEngine:
             any(loc in ("Rear", "LeftRear", "RightRear") for loc in too_low_locs)
             or (not is_oval and legal_min_rear_rh > 0 and curr_rear_rh_mm is not None and curr_rear_rh_mm < (legal_min_rear_rh - 0.05))
         )
-        any_tech_failure = (not sdk_passed_tech) or front_too_low_live or rear_too_low_live or bool(too_low_locs) or bool(too_high_locs)
+        front_camber_illegal = (
+            not is_oval
+            and car.min_front_camber_deg is not None
+            and worst_front_camber is not None
+            and worst_front_camber < (car.min_front_camber_deg - 0.02)
+        )
+        rear_camber_illegal = (
+            not is_oval
+            and car.min_rear_camber_deg is not None
+            and worst_rear_camber is not None
+            and worst_rear_camber < (car.min_rear_camber_deg - 0.02)
+        )
+
+        any_tech_failure = (
+            (not sdk_passed_tech)
+            or front_too_low_live
+            or rear_too_low_live
+            or front_camber_illegal
+            or rear_camber_illegal
+            or bool(too_low_locs)
+            or bool(too_high_locs)
+        )
         tech_failures_es: List[str] = []
         if front_too_low_live:
             curr_f_txt = f"{curr_front_rh_mm:.1f} mm" if curr_front_rh_mm is not None else "Demasiado bajo"
@@ -1506,6 +1601,14 @@ class SetupEngineerEngine:
             curr_r_txt = f"{curr_rear_rh_mm:.1f} mm" if curr_rear_rh_mm is not None else "Demasiado bajo"
             min_r_txt = f" (minimo legal {legal_min_rear_rh:.1f} mm)" if legal_min_rear_rh > 0 else ""
             tech_failures_es.append(f"Altura trasera ilegal: {curr_r_txt}{min_r_txt}.")
+        if front_camber_illegal and worst_front_camber is not None and car.min_front_camber_deg is not None:
+            tech_failures_es.append(
+                f"Angulo de caida delantera fuera de reglamento: {worst_front_camber:.1f}° (limite legal {car.min_front_camber_deg:.1f}°)."
+            )
+        if rear_camber_illegal and worst_rear_camber is not None and car.min_rear_camber_deg is not None:
+            tech_failures_es.append(
+                f"Angulo de caida trasera fuera de reglamento: {worst_rear_camber:.1f}° (limite legal {car.min_rear_camber_deg:.1f}°)."
+            )
         if any_tech_failure and not tech_failures_es:
             tech_failures_es.append("iRacing reporta Inspeccion Tecnica fallida en el garaje actual; revisa las casillas criticas marcadas abajo.")
 
@@ -1557,6 +1660,11 @@ class SetupEngineerEngine:
                     desired_f_rh_delta_mm = max(desired_f_rh_delta_mm, 2.0)
 
                 base_f_val = parse_float_from_unit(base_f_raw, 0.0)
+                if f_siblings:
+                    base_sib_raw = get_value_at_path(base_setup, f_siblings[0])
+                    if base_sib_raw is not None:
+                        base_sib_val = parse_float_from_unit(base_sib_raw, base_f_val)
+                        base_f_val = round(((base_f_val + base_sib_val) / 2.0) * 4.0) / 4.0 if f_kind == "perch" else round((base_f_val + base_sib_val) / 2.0, 2)
                 curr_f_val = parse_float_from_unit(curr_f_raw, base_f_val)
                 anchor_f_val = curr_f_val if front_too_low_live else base_f_val
                 eff_f_rh_lift = max(desired_f_rh_delta_mm, needed_front_lift_mm) if front_too_low_live else desired_f_rh_delta_mm
@@ -1600,14 +1708,21 @@ class SetupEngineerEngine:
                     if f_kind == "pushrod"
                     else ("Desviación del asiento del muelle (Delantero)" if f_kind == "perch" else "Altura de marcha delantera")
                 )
+                disp_f_rh, act_f_rh = (
+                    (curr_f_raw, "Listo")
+                    if f_ok
+                    else resolve_pair_display_and_action(
+                        raw_setup, curr_f_raw, curr_f_val, f_siblings, targ_f_val, targ_f_str, f_tol, f_unit, f_dec
+                    )
+                )
                 checklist.append({
                     "id": "front_ride_height",
                     "category": "Aerodinámica y Alturas",
                     "garage_location_es": format_location_es(f_use_path, "CHASIS › Parte Delantera", len(f_siblings) > 0),
                     "parameter_es": f_param_label,
-                    "current_value": curr_f_raw,
+                    "current_value": disp_f_rh,
                     "recommended_value": targ_f_str,
-                    "action_es": "Listo" if f_ok else build_numeric_action_label(curr_f_val, targ_f_val, f_unit, f_dec),
+                    "action_es": act_f_rh,
                     "mock_apply_value": targ_f_str,
                     "setup_path": f_use_path,
                     "secondary_setup_paths": f_siblings,
@@ -1673,6 +1788,11 @@ class SetupEngineerEngine:
                     desired_rh_delta_mm = max(desired_rh_delta_mm, 2.2)
 
                 base_val = parse_float_from_unit(base_rrh_raw, 68.0)
+                if r_siblings:
+                    base_rsib_raw = get_value_at_path(base_setup, r_siblings[0])
+                    if base_rsib_raw is not None:
+                        base_rsib_val = parse_float_from_unit(base_rsib_raw, base_val)
+                        base_val = round(((base_val + base_rsib_val) / 2.0) * 4.0) / 4.0 if r_kind == "perch" else round((base_val + base_rsib_val) / 2.0, 2)
                 curr_val = parse_float_from_unit(curr_rrh_raw, base_val)
                 anchor_val = curr_val if rear_too_low_live else base_val
                 eff_r_lift = max(desired_rh_delta_mm, needed_rear_lift_mm) if rear_too_low_live else desired_rh_delta_mm
@@ -1710,7 +1830,13 @@ class SetupEngineerEngine:
                     target_rrh_str = f"{target_val:.2f} in" if is_inches else f"{target_val:.{r_dec}f} mm"
                     rrh_ok = False
 
-                action_rrh = "Listo" if rrh_ok else build_numeric_action_label(curr_val, target_val, r_unit, r_dec)
+                disp_rrh, action_rrh = (
+                    (curr_rrh_raw, "Listo")
+                    if rrh_ok
+                    else resolve_pair_display_and_action(
+                        raw_setup, curr_rrh_raw, curr_val, r_siblings, target_val, target_rrh_str, r_tol, r_unit, r_dec
+                    )
+                )
                 r_param_label = (
                     "Desviación de barra de empuje trasera (Pushrod / Rake)"
                     if r_kind == "pushrod"
@@ -1727,7 +1853,7 @@ class SetupEngineerEngine:
                     "category": "Aerodinámica y Alturas",
                     "garage_location_es": format_location_es(use_path, "CHASIS › Parte Trasera Izquierda / Trasero Derecho", len(r_siblings) > 0),
                     "parameter_es": r_param_label,
-                    "current_value": curr_rrh_raw,
+                    "current_value": disp_rrh,
                     "recommended_value": target_rrh_str,
                     "action_es": action_rrh,
                     "mock_apply_value": target_rrh_str,
@@ -1736,6 +1862,77 @@ class SetupEngineerEngine:
                     "status": "matched" if rrh_ok else "adjust",
                     "priority": "critical" if rear_too_low_live and not rrh_ok else ("medium" if not rrh_ok else "ok"),
                     "reason_es": r_reason,
+                })
+
+            # --- 8B-bis. Guardian de Angulos de Caida (Camber) Delantera y Trasera ---
+            for cam_id, cam_hint, min_legal_cam, cam_illegal, cam_label_es in (
+                ("front_camber", "Front", car.min_front_camber_deg, front_camber_illegal, "Caída (Camber) Delantera"),
+                ("rear_camber", "Rear", car.min_rear_camber_deg, rear_camber_illegal, "Caída (Camber) Trasera"),
+            ):
+                cam_path, cam_curr = find_garage_key(raw_setup, ("Camber",), cam_hint)
+                if cam_path is None or not re.search(r"\d", str(cam_curr or "")):
+                    continue
+                cam_siblings = find_symmetric_pair_paths(raw_setup, cam_path)
+                curr_cam_raw = str(cam_curr)
+                curr_cam_l = parse_float_from_unit(curr_cam_raw, -3.0)
+                sib_cam_raw_obj = get_value_at_path(raw_setup, cam_siblings[0]) if cam_siblings else None
+                curr_cam_r = parse_float_from_unit(sib_cam_raw_obj, curr_cam_l) if sib_cam_raw_obj is not None else curr_cam_l
+                cam_asym = abs(curr_cam_l - curr_cam_r) >= 0.14
+                near_legal_cliff = (
+                    min_legal_cam is not None
+                    and min(curr_cam_l, curr_cam_r) <= (min_legal_cam + 0.08)
+                )
+                if not (cam_illegal or cam_asym or near_legal_cliff):
+                    continue
+
+                base_cam_raw = str(get_value_at_path(base_setup, cam_path) or curr_cam_raw)
+                base_cam_l = parse_float_from_unit(base_cam_raw, curr_cam_l)
+                base_cam_r_obj = get_value_at_path(base_setup, cam_siblings[0]) if cam_siblings else None
+                base_cam_r = parse_float_from_unit(base_cam_r_obj, base_cam_l) if base_cam_r_obj is not None else base_cam_l
+                base_cam_avg = round((base_cam_l + base_cam_r) / 2.0, 1)
+
+                if min_legal_cam is not None:
+                    # Margen cinematico contra cambios de altura/combustible: +0.2 deg en Safe, +0.1 deg en Esports/Neutro
+                    safety_buf_deg = 0.2 if (is_safe or comfort.session_goal == "endurance") else 0.1
+                    floor_cam = round(min_legal_cam + safety_buf_deg, 1)
+                    desired_cam = base_cam_avg + (0.2 if is_safe else 0.0)
+                    target_cam = round(min(-0.5, max(floor_cam, desired_cam)), 1)
+                else:
+                    target_cam = round(min(-0.5, base_cam_avg), 1)
+
+                target_cam_str, cam_unit = _format_angle_deg(target_cam, curr_cam_raw, 1)
+                cam_tol = 0.06
+                cam_ok = (
+                    abs(curr_cam_l - target_cam) <= cam_tol
+                    and abs(curr_cam_r - target_cam) <= cam_tol
+                    and not cam_illegal
+                )
+                disp_cam, act_cam = (
+                    (curr_cam_raw, "Listo")
+                    if cam_ok
+                    else resolve_pair_display_and_action(
+                        raw_setup, curr_cam_raw, curr_cam_l, cam_siblings, target_cam, target_cam_str, cam_tol, cam_unit, 1
+                    )
+                )
+                checklist.append({
+                    "id": cam_id,
+                    "category": "Suspensión y Chasis",
+                    "garage_location_es": format_location_es(cam_path, f"CHASIS › {cam_hint}", len(cam_siblings) > 0),
+                    "parameter_es": cam_label_es,
+                    "current_value": disp_cam,
+                    "recommended_value": target_cam_str,
+                    "action_es": act_cam,
+                    "mock_apply_value": target_cam_str,
+                    "setup_path": cam_path,
+                    "secondary_setup_paths": cam_siblings,
+                    "status": "matched" if cam_ok else "adjust",
+                    "priority": "critical" if cam_illegal and not cam_ok else ("high" if cam_asym and not cam_ok else ("medium" if not cam_ok else "ok")),
+                    "reason_es": (
+                        f"Evita fallo de Inspeccion Tecnica por ganancia cinematica de caida al mover alturas o gasolina "
+                        f"(limite legal {min_legal_cam:.1f}°; igualamos ambos lados)."
+                        if min_legal_cam is not None
+                        else "Iguala los angulos de caida izquierda y derecha para comportamiento simetrico."
+                    ),
                 })
 
         # --- 8C. Aleron Trasero (soporta "10.7 grados", "17°", "11.5 deg", "-6.00 deg" y entero) ---

@@ -205,7 +205,7 @@ export const App: React.FC = () => {
             <Activity size={18} color="#9ba1ad" />
             <span>SETUPONKS</span>
             <span className="mono" style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 500 }}>
-              v1.5.0
+              v1.5.1
             </span>
           </div>
 

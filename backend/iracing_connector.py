@@ -218,6 +218,7 @@ def inspect_car_setup_tech_and_heights(
     too_low_locations: List[str] = []
     too_high_locations: List[str] = []
     ride_heights_mm: Dict[str, float] = {}
+    cambers_deg: Dict[str, float] = {}
 
     def _classify_location(path: List[str]) -> str:
         joined = " ".join(path).lower()
@@ -271,6 +272,11 @@ def inspect_car_setup_tech_and_heights(
                         else:
                             ride_heights_mm[loc] = mm
 
+                if kl == "camber" and re.search(r"\d", val_str):
+                    deg_val = parse_float_from_unit(val_str, 999.0)
+                    if -15.0 <= deg_val <= 15.0:
+                        cambers_deg[loc] = round(deg_val, 2)
+
     if isinstance(car_setup, dict):
         _walk(car_setup, [])
 
@@ -284,6 +290,7 @@ def inspect_car_setup_tech_and_heights(
         "too_low_locations": too_low_locations,
         "too_high_locations": too_high_locations,
         "ride_heights_mm": ride_heights_mm,
+        "cambers_deg": cambers_deg,
     }
 
 
@@ -725,7 +732,9 @@ class IRacingConnector:
 
             car_path = str(player_driver.get("CarPath") or "dynamic_car")
             car_screen_name = str(player_driver.get("CarScreenName") or car_path)
-            loaded_setup_name = os.path.basename(str(driver_info.get("DriverSetupName") or "setup_activo.sto"))
+            raw_driver_setup_name = str(driver_info.get("DriverSetupName") or "setup_activo.sto")
+            loaded_setup_name = os.path.basename(raw_driver_setup_name)
+            driver_setup_modified = int(driver_info.get("DriverSetupModified") or 0)
             driver_passed_tech = driver_info.get("DriverSetupPassedTech")
 
             driver_est_lap_s = parse_float_from_unit(driver_info.get("DriverCarEstLapTime"), 0.0)
@@ -754,9 +763,9 @@ class IRacingConnector:
             track_len_km = parse_length_km(weekend.get("TrackLength", "4.5 km"))
             altitude_m = int(round(parse_float_from_unit(weekend.get("TrackAltitude", "150 m"), 150.0)))
 
-            # Solo actualizar baseline cuando cambia carro, pista o archivo .sto cargado (y pasa tech o no habia baseline)
-            sig = f"{car_path}::{track_name}::{loaded_setup_name}"
-            if sig != self._baseline_signature and isinstance(car_setup, dict) and len(car_setup) > 1:
+            # Actualizar baseline cuando cambia carro, pista o ruta completa de .sto, o si el usuario acaba de abrir un .sto limpio sin modificar
+            sig = f"{car_path}::{track_name}::{raw_driver_setup_name}"
+            if isinstance(car_setup, dict) and len(car_setup) > 1 and (sig != self._baseline_signature or driver_setup_modified == 0):
                 self._baseline_signature = sig
                 self.baseline_car_setup = copy.deepcopy(car_setup)
 

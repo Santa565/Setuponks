@@ -34,7 +34,7 @@ from sto_manager import StoVaultManager
 from updater import ReleaseUpdater
 from window_watcher import WindowFocusWatcher
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 TERMS_VERSION = "1.0"
 
 

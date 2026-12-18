@@ -45,6 +45,10 @@ class CarProfile:
     rear_fuel_sag_mm_per_l: float = 0.028
     arb_front_scale: Optional[List[str]] = None
     arb_rear_scale: Optional[List[str]] = None
+    min_front_camber_deg: Optional[float] = None
+    min_rear_camber_deg: Optional[float] = None
+    min_brake_bias: float = 38.0
+    max_brake_bias: float = 72.0
     default_series_minutes: int = 30
     is_oval_car: bool = False
     oval_left_cold_kpa: float = 138.0
@@ -126,6 +130,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=20,
         min_front_rh_mm=108.0,
         min_rear_rh_mm=128.0,
+        min_front_camber_deg=-3.6,
+        min_rear_camber_deg=-2.7,
         baseline_sto_dry={
             "ultra_low": "baseline.sto",
             "low": "baseline.sto",
@@ -316,6 +322,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=30,
         min_front_rh_mm=90.0,
         min_rear_rh_mm=88.0,
+        min_front_camber_deg=-4.0,
+        min_rear_camber_deg=-3.0,
         baseline_sto_dry={
             "ultra_low": "low_downforce.sto",
             "low": "low_downforce.sto",
@@ -347,6 +355,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=40,
         min_front_rh_mm=50.0,
         min_rear_rh_mm=52.0,
+        min_front_camber_deg=-4.0,
+        min_rear_camber_deg=-3.0,
         baseline_sto_dry={
             "ultra_low": "low_downforce_sprint.sto",
             "low": "low_downforce_sprint.sto",
@@ -379,6 +389,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=40,
         min_front_rh_mm=50.0,
         min_rear_rh_mm=55.0,
+        min_front_camber_deg=-4.0,
+        min_rear_camber_deg=-3.0,
         front_fuel_sag_mm_per_l=0.036,
         rear_fuel_sag_mm_per_l=0.010,
         baseline_sto_dry={
@@ -414,6 +426,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=40,
         min_front_rh_mm=50.0,
         min_rear_rh_mm=52.0,
+        min_front_camber_deg=-4.0,
+        min_rear_camber_deg=-3.0,
         baseline_sto_dry={
             "ultra_low": "low_downforce_sprint.sto",
             "low": "low_downforce_sprint.sto",
@@ -447,6 +461,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=40,
         min_front_rh_mm=50.0,
         min_rear_rh_mm=52.0,
+        min_front_camber_deg=-4.0,
+        min_rear_camber_deg=-3.0,
         baseline_sto_dry={
             "ultra_low": "low_downforce_sprint.sto",
             "low": "low_downforce_sprint.sto",
@@ -511,6 +527,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=30,
         min_front_rh_mm=40.0,
         min_rear_rh_mm=50.0,
+        min_front_camber_deg=-3.5,
+        min_rear_camber_deg=-3.0,
         baseline_sto_dry={
             "ultra_low": "low_downforce.sto",
             "low": "low_downforce.sto",
@@ -544,6 +562,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=45,
         min_front_rh_mm=20.0,
         min_rear_rh_mm=25.0,
+        min_front_camber_deg=-2.9,
+        min_rear_camber_deg=-2.0,
         baseline_sto_dry={
             "ultra_low": "low_downforce.sto",
             "low": "low_downforce.sto",
@@ -577,6 +597,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=45,
         min_front_rh_mm=20.0,
         min_rear_rh_mm=25.0,
+        min_front_camber_deg=-2.9,
+        min_rear_camber_deg=-2.0,
         baseline_sto_dry={
             "ultra_low": "low_downforce.sto",
             "low": "low_downforce.sto",
@@ -609,6 +631,8 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         default_series_minutes=45,
         min_front_rh_mm=50.0,
         min_rear_rh_mm=50.0,
+        min_front_camber_deg=-4.5,
+        min_rear_camber_deg=-3.5,
         baseline_sto_dry={
             "ultra_low": "lemans_low_downforce.sto",
             "low": "low_downforce.sto",
@@ -644,6 +668,10 @@ CAR_PROFILES: Dict[str, CarProfile] = {
         min_rear_rh_mm=106.0,
         nordschleife_min_front_rh_mm=75.0,
         nordschleife_min_rear_rh_mm=108.2,
+        min_front_camber_deg=-4.5,
+        min_rear_camber_deg=-4.0,
+        min_brake_bias=48.0,
+        max_brake_bias=53.0,
         perch_offset_lowers_rh=True,
         front_fuel_sag_mm_per_l=0.040,
         rear_fuel_sag_mm_per_l=0.008,
