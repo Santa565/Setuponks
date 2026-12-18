@@ -414,4 +414,5 @@ class StoVaultManager:
                 pass
 
         self._last_injected_signature = sig
-        return self.last_inject_result
+        self.last_inject_result = None
+        return None

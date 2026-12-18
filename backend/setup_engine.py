@@ -1094,11 +1094,63 @@ class SetupEngineerEngine:
             })
 
         # ------------------------------------------------------------------
-        # 6. Parametros Especificos de Ovalo (`CrossWeight` / `WeightJacker`)
+        # 6. Parametros Especificos de Ovalo (`CrossWeight` via Collarin/Asiento LR o `%`, y `WeightJacker`)
         # ------------------------------------------------------------------
         if not is_fixed and is_oval:
+            lr_wedge_path, lr_wedge_curr = find_garage_key(raw_setup, ("ShockCollarOffset", "SpringPerchOffset"), "LeftRear")
             cw_path, cw_curr = find_garage_key(raw_setup, ("CrossWeight",))
-            if cw_path is not None and "%" in str(cw_curr or ""):
+            if lr_wedge_path is not None and re.search(r"\d", str(lr_wedge_curr or "")):
+                # En NASCAR Cup / Xfinity / Trucks `Peso cruzado (%)` es de solo lectura en el garaje:
+                # el Wedge real con flechas `< >` se mueve en el asiento/collarin Trasero Izquierdo (LR):
+                # mas negativo (-) mete precarga en diagonal LR+RF -> SUBE CrossWeight (Safe);
+                # mas positivo (+) quita precarga en LR+RF -> BAJA CrossWeight y libera giro (Esports).
+                curr_w_str = str(lr_wedge_curr)
+                is_in_w = "in" in curr_w_str.lower() and "min" not in curr_w_str.lower()
+                has_dec_w = "." in curr_w_str
+                base_lr_w = parse_float_from_unit(get_value_at_path(base_setup, lr_wedge_path) or lr_wedge_curr, 0.0)
+                curr_lr_w = parse_float_from_unit(curr_w_str, base_lr_w)
+                delta_mm_w = 0.0
+                if is_safe:
+                    delta_mm_w -= 2.0
+                elif is_esports:
+                    delta_mm_w += 3.0
+                if "entry_oversteer" in symptoms or "exit_oversteer" in symptoms:
+                    delta_mm_w -= 2.0
+                if "entry_understeer" in symptoms or "mid_understeer" in symptoms:
+                    delta_mm_w += 2.0
+
+                if is_in_w:
+                    targ_lr_w = round(base_lr_w + (delta_mm_w / 25.4), 2)
+                    w_tol = 0.03
+                    targ_lr_str = f"{targ_lr_w:.2f} in"
+                    w_unit_s, w_dec_s = " in", 2
+                else:
+                    w_dec_s = 1 if has_dec_w else 0
+                    targ_lr_w = round(base_lr_w + delta_mm_w, w_dec_s)
+                    w_tol = 0.45
+                    targ_lr_str = f"{targ_lr_w:.1f} mm" if has_dec_w else f"{int(round(targ_lr_w))} mm"
+                    w_unit_s = " mm"
+
+                lr_w_ok = abs(curr_lr_w - targ_lr_w) <= w_tol
+                cw_note = f" (Peso cruzado actual {cw_curr})" if (cw_curr and "%" in str(cw_curr)) else ""
+                checklist.append({
+                    "id": "cross_weight",
+                    "category": "Suspensión y Chasis",
+                    "garage_location_es": format_location_es(lr_wedge_path, "CHASIS › Parte Trasera Izquierda"),
+                    "parameter_es": "Asiento del muelle — Solo Trasero Izquierdo (Ajusta Peso Cruzado / Wedge)",
+                    "current_value": curr_w_str,
+                    "recommended_value": targ_lr_str,
+                    "action_es": "Listo" if lr_w_ok else build_numeric_action_label(curr_lr_w, targ_lr_w, w_unit_s, w_dec_s),
+                    "mock_apply_value": targ_lr_str,
+                    "setup_path": lr_wedge_path,
+                    "status": "matched" if lr_w_ok else "adjust",
+                    "priority": "high" if not lr_w_ok else "ok",
+                    "reason_es": (
+                        f"En NASCAR el porcentaje de Peso Cruzado es calculado{cw_note}: bajar (mas negativo) en Trasero Izquierdo "
+                        "sube el Wedge y planta la cola (Safe); subirlo libera la rotacion en el centro (Esports)."
+                    ),
+                })
+            elif cw_path is not None and "%" in str(cw_curr or ""):
                 base_cw = parse_float_from_unit(get_value_at_path(base_setup, cw_path) or cw_curr, 54.5)
                 curr_cw = parse_float_from_unit(cw_curr, base_cw)
                 cw_delta = 0.0
@@ -1125,7 +1177,7 @@ class SetupEngineerEngine:
                     "setup_path": cw_path,
                     "status": "matched" if cw_ok else "adjust",
                     "priority": "high" if not cw_ok else "ok",
-                    "reason_es": "Ajuste maestro en Ovalo (NASCAR): subir Wedge planta la cola al entrar y acelerar (Safe); bajarlo libera rotacion en el vertice (Esports).",
+                    "reason_es": "Ajuste maestro en Ovalo: subir Wedge planta la cola al entrar y acelerar (Safe); bajarlo libera rotacion en el vertice (Esports).",
                 })
 
             wj_path, wj_curr = find_garage_key(raw_setup, ("WeightJacker",))
@@ -1325,7 +1377,11 @@ class SetupEngineerEngine:
                         "id": "front_toe",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(ftoe_path, "CHASIS › Parte Delantera", len(ftoe_siblings) > 0),
-                        "parameter_es": "Convergencia delantera (Toe-In)",
+                        "parameter_es": (
+                            "Convergencia delantera (Ambas ruedas Izq y Der)"
+                            if len(ftoe_siblings) > 0
+                            else "Convergencia delantera (Toe-In)"
+                        ),
                         "current_value": disp_ftoe,
                         "recommended_value": target_ftoe_str,
                         "action_es": act_ftoe,
@@ -1370,7 +1426,11 @@ class SetupEngineerEngine:
                         "id": "rear_toe",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(rtoe_path, "CHASIS › Trasera", len(rtoe_siblings) > 0),
-                        "parameter_es": "Convergencia trasera (Toe-In)",
+                        "parameter_es": (
+                            "Convergencia trasera (Ambas ruedas Izq y Der)"
+                            if len(rtoe_siblings) > 0
+                            else "Convergencia trasera (Toe-In)"
+                        ),
                         "current_value": disp_rtoe,
                         "recommended_value": target_rtoe_str,
                         "action_es": act_rtoe,
@@ -1423,7 +1483,15 @@ class SetupEngineerEngine:
                         "id": "front_ls_comp",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(fls_path, "AMORTIGUADORES › Delanteros", len(fls_siblings) > 0),
-                        "parameter_es": "Compresión a baja velocidad (Delantera)",
+                        "parameter_es": (
+                            "Compresión a baja velocidad — Solo Delantero Derecho"
+                            if is_oval
+                            else (
+                                "Compresión a baja velocidad — Delantera (Ambas ruedas Izq y Der)"
+                                if len(fls_siblings) > 0
+                                else "Compresión a baja velocidad (Delantera)"
+                            )
+                        ),
                         "current_value": disp_fls,
                         "recommended_value": target_fls_str,
                         "action_es": act_fls,
@@ -1474,7 +1542,15 @@ class SetupEngineerEngine:
                         "id": "rear_ls_rbd",
                         "category": "Suspensión y Chasis",
                         "garage_location_es": format_location_es(rls_path, "AMORTIGUADORES › Traseros", len(rls_siblings) > 0),
-                        "parameter_es": "Extensión (Rebound) a baja velocidad (Trasera)",
+                        "parameter_es": (
+                            "Extensión (Rebound) a baja velocidad — Solo Trasero Derecho"
+                            if is_oval
+                            else (
+                                "Extensión (Rebound) a baja velocidad — Trasera (Ambas ruedas Izq y Der)"
+                                if len(rls_siblings) > 0
+                                else "Extensión (Rebound) a baja velocidad (Trasera)"
+                            )
+                        ),
                         "current_value": disp_rls,
                         "recommended_value": target_rls_str,
                         "action_es": act_rls,
@@ -1703,10 +1779,11 @@ class SetupEngineerEngine:
                     targ_f_str = f"{targ_f_val:.2f} in" if f_is_in else f"{targ_f_val:.{f_dec}f} mm"
                     f_ok = False
 
+                f_pair_tag = " (Ambas ruedas Izq y Der)" if len(f_siblings) > 0 else ""
                 f_param_label = (
-                    "Desviación de barra de empuje delantera (Pushrod)"
+                    f"Desviación de barra de empuje delantera{f_pair_tag}"
                     if f_kind == "pushrod"
-                    else ("Desviación del asiento del muelle (Delantero)" if f_kind == "perch" else "Altura de marcha delantera")
+                    else (f"Desviación del asiento del muelle — Delantero{f_pair_tag}" if f_kind == "perch" else f"Altura de marcha delantera{f_pair_tag}")
                 )
                 disp_f_rh, act_f_rh = (
                     (curr_f_raw, "Listo")
@@ -1837,10 +1914,11 @@ class SetupEngineerEngine:
                         raw_setup, curr_rrh_raw, curr_val, r_siblings, target_val, target_rrh_str, r_tol, r_unit, r_dec
                     )
                 )
+                r_pair_tag = " (Ambas ruedas Izq y Der)" if len(r_siblings) > 0 else ""
                 r_param_label = (
-                    "Desviación de barra de empuje trasera (Pushrod / Rake)"
+                    f"Desviación de barra de empuje trasera (Rake){r_pair_tag}"
                     if r_kind == "pushrod"
-                    else ("Desviación del asiento del muelle (Trasero)" if r_kind == "perch" else "Altura de marcha trasera (Rake)")
+                    else (f"Desviación del asiento del muelle — Trasero{r_pair_tag}" if r_kind == "perch" else f"Altura de marcha trasera (Rake){r_pair_tag}")
                 )
                 r_reason = (
                     "En asiento de muelle, valores mas negativos (-) SUBEN la cola para ganar rake legal sin fallar Inspeccion Tecnica."
@@ -1866,8 +1944,8 @@ class SetupEngineerEngine:
 
             # --- 8B-bis. Guardian de Angulos de Caida (Camber) Delantera y Trasera ---
             for cam_id, cam_hint, min_legal_cam, cam_illegal, cam_label_es in (
-                ("front_camber", "Front", car.min_front_camber_deg, front_camber_illegal, "Caída (Camber) Delantera"),
-                ("rear_camber", "Rear", car.min_rear_camber_deg, rear_camber_illegal, "Caída (Camber) Trasera"),
+                ("front_camber", "Front", car.min_front_camber_deg, front_camber_illegal, "Caída (Camber) — Delantera (Ambas ruedas Izq y Der)"),
+                ("rear_camber", "Rear", car.min_rear_camber_deg, rear_camber_illegal, "Caída (Camber) — Trasera (Ambas ruedas Izq y Der)"),
             ):
                 cam_path, cam_curr = find_garage_key(raw_setup, ("Camber",), cam_hint)
                 if cam_path is None or not re.search(r"\d", str(cam_curr or "")):

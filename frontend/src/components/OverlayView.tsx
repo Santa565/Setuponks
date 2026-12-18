@@ -221,6 +221,17 @@ export const OverlayView: React.FC<Props> = ({
           pendingItems.map((item) => (
             <div className="overlay-item" key={item.id}>
               <div style={{ minWidth: 0 }}>
+                <div
+                  className="mono"
+                  style={{
+                    fontSize: '0.64rem',
+                    fontWeight: 700,
+                    color: item.priority === 'critical' ? '#d99c98' : '#8e96a4',
+                    marginBottom: 2,
+                  }}
+                >
+                  {item.garage_location_es}
+                </div>
                 <div style={{ fontSize: '0.77rem', fontWeight: 600, color: '#e6e8ec' }}>
                   {item.parameter_es}
                 </div>
@@ -234,8 +245,8 @@ export const OverlayView: React.FC<Props> = ({
                   style={{
                     fontSize: '0.73rem',
                     fontWeight: 700,
-                    color: '#111315',
-                    background: '#c29648',
+                    color: item.priority === 'critical' ? '#f2dad8' : '#111315',
+                    background: item.priority === 'critical' ? '#8c3732' : '#c29648',
                     padding: '3px 7px',
                     borderRadius: 4,
                   }}

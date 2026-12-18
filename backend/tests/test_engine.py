@@ -430,10 +430,12 @@ def test_nascar_and_indycar_oval_asymmetric_pressures_and_wedge():
     assert rf_kpa >= lf_kpa + 100.0
     assert rr_kpa >= lr_kpa + 100.0
 
-    # CrossWeight (Wedge) mayor en Safe que en Esports
-    cw_safe = float(s_items["cross_weight"]["mock_apply_value"].replace("%", ""))
-    cw_esp = float(e_items["cross_weight"]["mock_apply_value"].replace("%", ""))
-    assert cw_safe > cw_esp
+    # En NASCAR el Wedge real editable (< >) es el collarin/asiento Trasero Izquierdo (LR):
+    # mas negativo/menor mm en Safe (mas Wedge) vs mayor mm en Esports (menos Wedge, mas rotacion)
+    lr_collar_safe = float(s_items["cross_weight"]["mock_apply_value"].split()[0])
+    lr_collar_esp = float(e_items["cross_weight"]["mock_apply_value"].split()[0])
+    assert lr_collar_safe < lr_collar_esp
+    assert "LeftRear" in s_items["cross_weight"]["setup_path"]
 
     # Si un usuario tenia las 4 ruedas iguales (error de setup rutero en ovalo), debe alertar y corregir a asimetrico
     engine = SetupEngineerEngine()
